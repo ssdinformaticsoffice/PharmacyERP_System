@@ -61,6 +61,8 @@ const INITIAL_NOTIFICATIONS = [
 ];
 
 export default function Layout({
+  authUser,
+  onLogout,
   tenantsCount,
   globalSearch,
   setGlobalSearch,
@@ -162,16 +164,20 @@ export default function Layout({
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-white truncate">
-              Dr. Aarav Mehta
+              {authUser?.name || 'Dr. Aarav Mehta'}
             </p>
             <p className="text-xs text-teal-200/70 truncate">
-              admin@pharmasmart.io
+              {authUser?.email || 'admin@pharmasmart.io'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onToast('Signed in as Super Admin (Demo Mode)')}
-            title="Account session"
+            onClick={() => {
+              onLogout();
+              navigate('/login', { replace: true });
+            }}
+            title="Log out"
+            aria-label="Log out"
             className="p-1.5 rounded-lg text-teal-200/70 hover:text-white hover:bg-white/10 cursor-pointer"
           >
             <LogoutIcon className="w-4 h-4" />

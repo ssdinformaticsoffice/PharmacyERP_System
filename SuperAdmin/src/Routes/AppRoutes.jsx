@@ -1,6 +1,8 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Layout from '../Pages/Layout';
+import Login from '../Pages/Login';
+import Signup from '../Pages/Signup';
 import Dashboard from '../Pages/Dashboard';
 import Tenants from '../Pages/Tenants';
 import PlansPricing from '../Pages/PlansPricing';
@@ -11,6 +13,9 @@ import Settings from '../Pages/Settings';
 import NotFound from '../Pages/NotFound';
 
 export default function AppRoutes({
+  authUser,
+  onLogin,
+  onLogout,
   tenants,
   setTenants,
   plans,
@@ -23,17 +28,48 @@ export default function AppRoutes({
   setGlobalSearch,
   onToast,
 }) {
+  const isAuthenticated = Boolean(authUser);
+
   return (
     <Routes>
+      {/* Public Auth Routes */}
+      <Route
+        path="/login"
+        element={
+          isAuthenticated ? (
+            <Navigate to="/dashboard" replace />
+          ) : (
+            <Login onLogin={onLogin} />
+          )
+        }
+      />
+      <Route
+        path="/signup"
+        element={
+          isAuthenticated ? (
+            <Navigate to="/dashboard" replace />
+          ) : (
+            <Signup onLogin={onLogin} />
+          )
+        }
+      />
+
+      {/* Protected Dashboard Routes */}
       <Route
         path="/"
         element={
-          <Layout
-            tenantsCount={tenants.length}
-            globalSearch={globalSearch}
-            setGlobalSearch={setGlobalSearch}
-            onToast={onToast}
-          />
+          isAuthenticated ? (
+            <Layout
+              authUser={authUser}
+              onLogout={onLogout}
+              tenantsCount={tenants.length}
+              globalSearch={globalSearch}
+              setGlobalSearch={setGlobalSearch}
+              onToast={onToast}
+            />
+          ) : (
+            <Navigate to="/login" replace />
+          )
         }
       >
         <Route index element={<Navigate to="/dashboard" replace />} />

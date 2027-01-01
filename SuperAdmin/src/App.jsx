@@ -9,7 +9,19 @@ import {
 import AppRoutes from './Routes/AppRoutes';
 import { ToastContainer } from './Pages/SharedUI';
 
+const AUTH_STORAGE_KEY = 'pharmasmart_demo_auth';
+
+function loadAuthUser() {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
+  const [authUser, setAuthUser] = useState(loadAuthUser);
   const [tenants, setTenants] = useState(INITIAL_TENANTS);
   const [plans, setPlans] = useState(INITIAL_PLANS);
   const [users, setUsers] = useState(INITIAL_USERS);
@@ -29,9 +41,27 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const handleLogin = useCallback(
+    (user) => {
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+      setAuthUser(user);
+      addToast(`Welcome back, ${user.name}`);
+    },
+    [addToast]
+  );
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    setAuthUser(null);
+    addToast('Logged out successfully');
+  }, [addToast]);
+
   return (
     <BrowserRouter>
       <AppRoutes
+        authUser={authUser}
+        onLogin={handleLogin}
+        onLogout={handleLogout}
         tenants={tenants}
         setTenants={setTenants}
         plans={plans}

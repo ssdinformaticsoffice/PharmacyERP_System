@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import morgan from "morgan";
 
-import SuperAdminrouter from "./routes/superAdmin.routes.js";
+import SuperAdminrouter from "./superadmin/routes/superadmin.routes.js";
 import pharmacyRouter from "./routes/pharmacy.routes.js";
 import adminRouter from "./routes/admin.routes.js";
 import medicineRouter from "./routes/medicine.routes.js";
