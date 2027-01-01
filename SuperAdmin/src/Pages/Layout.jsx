@@ -34,6 +34,7 @@ const ROUTE_TITLES = {
   '/payments': 'Payments',
   '/reports': 'Reports',
   '/settings': 'Settings',
+  '/profile': 'Profile',
 };
 
 const INITIAL_NOTIFICATIONS = [
@@ -297,7 +298,7 @@ export default function Layout({
 
             <button
               type="button"
-              onClick={() => navigate('/settings')}
+              onClick={() => navigate('/profile')}
               className="hidden sm:inline-flex items-center gap-2 pl-2 pr-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 transition-colors cursor-pointer"
             >
               <span className="w-6 h-6 rounded-full bg-teal-600 text-white text-[11px] font-bold flex items-center justify-center">
