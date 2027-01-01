@@ -172,3 +172,146 @@ export const getSuperAdminProfile = async (req, res) => {
         });
     }
 };
+import Pharmacy from "../modules/pharmacy.model.js";
+import Subscription from "../modules/subscription.model.js";
+import Admin from "../modules/admin.model.js";
+import Sale from "../modules/sale.model.js";
+import Medicine from "../modules/medicine.model.js";
+
+export const getAllPharmacies = async (req, res) => {
+  const filter = {};
+  if (req.query.status) filter.status = req.query.status;
+  if (req.query.search?.trim()) {
+    const regex = new RegExp(req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [{ name: regex }, { email: regex }, { subdomain: regex }, { ownerName: regex }];
+  }
+
+  const pharmacies = await Pharmacy.find(filter)
+    .populate("subscription")
+    .sort({ createdAt: -1 });
+
+  return res.status(200).json({
+    success: true,
+    count: pharmacies.length,
+    data: pharmacies,
+  });
+};
+
+export const getPharmacyById = async (req, res) => {
+  const pharmacy = await Pharmacy.findById(req.params.id).populate("subscription");
+  if (!pharmacy) {
+    return res.status(404).json({ success: false, message: "Pharmacy not found" });
+  }
+
+  const [admin, medicineCount, saleCount] = await Promise.all([
+    Admin.findOne({ pharmacyId: pharmacy._id }).select("-password"),
+    Medicine.countDocuments({ pharmacyId: pharmacy._id }),
+    Sale.countDocuments({ pharmacyId: pharmacy._id }),
+  ]);
+
+  return res.status(200).json({
+    success: true,
+    data: { pharmacy, admin, stats: { medicineCount, saleCount } },
+  });
+};
+
+export const updatePharmacyStatus = async (req, res) => {
+  const { status } = req.body;
+  if (!["active", "suspended", "expired"].includes(status)) {
+    return res.status(400).json({
+      success: false,
+      message: "Status must be active, suspended or expired",
+    });
+  }
+
+  const pharmacy = await Pharmacy.findByIdAndUpdate(
+    req.params.id,
+    { status },
+    { new: true, runValidators: true }
+  );
+
+  if (!pharmacy) {
+    return res.status(404).json({ success: false, message: "Pharmacy not found" });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: `Pharmacy status updated to ${status}`,
+    data: pharmacy,
+  });
+};
+
+export const getAllSubscriptions = async (req, res) => {
+  const filter = {};
+  if (req.query.status) filter.status = req.query.status;
+  if (req.query.plan) filter.plan = req.query.plan;
+
+  const subscriptions = await Subscription.find(filter)
+    .populate("pharmacyId", "name email subdomain status")
+    .sort({ createdAt: -1 });
+
+  return res.status(200).json({
+    success: true,
+    count: subscriptions.length,
+    data: subscriptions,
+  });
+};
+
+export const extendSubscription = async (req, res) => {
+  const { days, plan } = req.body;
+  const addDays = Number(days);
+
+  if (!addDays || addDays <= 0) {
+    return res.status(400).json({ success: false, message: "days must be a positive number" });
+  }
+
+  const subscription = await Subscription.findOne({ pharmacyId: req.params.id });
+  if (!subscription) {
+    return res.status(404).json({ success: false, message: "Subscription not found" });
+  }
+
+  if (plan && !["free_trial", "monthly", "yearly"].includes(plan)) {
+    return res.status(400).json({ success: false, message: "Invalid plan" });
+  }
+
+  const baseDate =
+    new Date(subscription.endDate) > new Date() ? new Date(subscription.endDate) : new Date();
+
+  subscription.endDate = new Date(baseDate.getTime() + addDays * 24 * 60 * 60 * 1000);
+  if (plan) subscription.plan = plan;
+  subscription.status = "active";
+  await subscription.save();
+
+  await Pharmacy.findByIdAndUpdate(req.params.id, { status: "active" });
+
+  return res.status(200).json({
+    success: true,
+    message: "Subscription extended successfully",
+    data: subscription,
+  });
+};
+
+export const getSuperAdminStats = async (req, res) => {
+  const [totalPharmacies, activePharmacies, suspendedPharmacies, activeSubscriptions, totalRevenue] =
+    await Promise.all([
+      Pharmacy.countDocuments(),
+      Pharmacy.countDocuments({ status: "active" }),
+      Pharmacy.countDocuments({ status: "suspended" }),
+      Subscription.countDocuments({ status: "active" }),
+      Subscription.aggregate([
+        { $match: { paymentStatus: "verified" } },
+        { $group: { _id: null, total: { $sum: "$amount" } } },
+      ]),
+    ]);
+
+  return res.status(200).json({
+    success: true,
+    stats: {
+      totalPharmacies,
+      activePharmacies,
+      suspendedPharmacies,
+      activeSubscriptions,
+      totalRevenue: totalRevenue[0]?.total || 0,
+    },
+  });
+};

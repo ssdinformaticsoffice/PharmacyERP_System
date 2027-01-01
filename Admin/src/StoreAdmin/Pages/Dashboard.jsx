@@ -11,26 +11,28 @@ import {
 } from 'lucide-react'
 import { SALES_TRENDS, formatINR } from '../data/mockData'
 
-const Dashboard = ({ medicines, customers, invoices, store, onNavigate }) => {
-  const [hoveredIdx, setHoveredIdx] = useState(5)
-  const trendData = SALES_TRENDS['6m']
+const Dashboard = ({ medicines, customers, invoices, store, onNavigate, stats, salesTrends }) => {
+  const trendData = salesTrends?.['6m']?.length ? salesTrends['6m'] : (SALES_TRENDS['6m'] || [])
+  const [hoveredIdx, setHoveredIdx] = useState(null)
 
-  const totalSales = invoices.reduce((sum, inv) => sum + inv.total, 0) + 46164
-  const lowStockItems = medicines.filter((m) => m.stock <= m.minStock)
-  const outOfStockCount = medicines.filter((m) => m.stock === 0).length
-  const expiringSoon = medicines.filter((m) => m.expiry <= '2027-02')
+  const totalSales = stats?.thisMonthSalesAmount ?? invoices.reduce((sum, inv) => sum + (inv.total || 0), 0)
+  const lowStockItems = medicines.filter((m) => (m.stock || 0) <= (m.minStock ?? 10))
+  const outOfStockCount = stats?.outOfStockCount ?? medicines.filter((m) => (m.stock || 0) === 0).length
+  const nextMonth = (() => { const d = new Date(); d.setMonth(d.getMonth() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })()
+  const expiringSoon = medicines.filter((m) => m.expiry && m.expiry <= nextMonth)
 
   // Build SVG path for sales trend
-  const maxVal = 54000
+  const maxVal = Math.max(1, ...trendData.map((d) => d.sales || 0))
   const width = 560
   const height = 165
   const padX = 28
   const padY = 18
   const points = trendData.map((d, i) => ({
     ...d,
-    x: padX + (i * (width - padX * 2)) / (trendData.length - 1),
-    y: height - padY - (d.sales / maxVal) * (height - padY * 2),
+    x: padX + (i * (width - padX * 2)) / Math.max(1, trendData.length - 1),
+    y: height - padY - ((d.sales || 0) / maxVal) * (height - padY * 2),
   }))
+  const activeIdx = hoveredIdx ?? Math.max(0, points.length - 1)
 
   const linePath = points
     .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
@@ -41,15 +43,15 @@ const Dashboard = ({ medicines, customers, invoices, store, onNavigate }) => {
     {
       label: "This Month's Sales",
       value: formatINR(totalSales),
-      change: '+12.5%',
+      change: `${stats?.thisMonthBills ?? 0} bills this month`,
       icon: TrendingUp,
       color: 'bg-[#e6f6ee] text-[#0b7a48]',
       onClick: () => onNavigate('reports'),
     },
     {
       label: 'Total Bills Generated',
-      value: invoices.length + 128,
-      change: '+8 today',
+      value: stats?.totalBills ?? invoices.length,
+      change: `+${stats?.todayBills ?? 0} today`,
       icon: ReceiptText,
       color: 'bg-[#e8f2ff] text-[#1d4ed8]',
       onClick: () => onNavigate('billing'),
@@ -64,8 +66,8 @@ const Dashboard = ({ medicines, customers, invoices, store, onNavigate }) => {
     },
     {
       label: 'Active Customers',
-      value: customers.length + 312,
-      change: '+18 this week',
+      value: stats?.totalCustomers ?? customers.length,
+      change: `${stats?.totalSuppliers ?? 0} suppliers`,
       icon: Users,
       color: 'bg-[#fff6e5] text-[#d97706]',
       onClick: () => onNavigate('customers'),
@@ -141,7 +143,7 @@ const Dashboard = ({ medicines, customers, invoices, store, onNavigate }) => {
               <p className="text-xs text-[#64748b]">Monthly revenue performance (last 6 months)</p>
             </div>
             <div className="rounded-full bg-[#edf9f3] px-3.5 py-1 text-xs font-bold text-[#0b7a48]">
-              {points[hoveredIdx]?.label}: {formatINR(points[hoveredIdx]?.sales)}
+              {points[activeIdx]?.label}: {formatINR(points[activeIdx]?.sales || 0)}
             </div>
           </div>
 
@@ -179,10 +181,10 @@ const Dashboard = ({ medicines, customers, invoices, store, onNavigate }) => {
             />
 
             {points.map((pt, idx) => {
-              const active = idx === hoveredIdx
+              const active = idx === activeIdx
               return (
                 <g
-                  key={pt.label}
+                  key={`${pt.label}-${idx}`}
                   onMouseEnter={() => setHoveredIdx(idx)}
                   className="cursor-pointer"
                 >

@@ -28,19 +28,18 @@ const Customers = ({ customers, invoices, onAddCustomer }) => {
     )
   }, [invoices, selectedCustomer])
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.name.trim()) return
-    const newCust = {
-      ...form,
-      id: `CUST-${Math.floor(10 + Math.random() * 89)}`,
-      visits: 0,
-      totalSpent: 0,
-      pendingDue: 0,
-      lastVisit: 'New',
+    const payload = {
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      email: form.email.trim(),
+      address: form.address.trim(),
+      notes: form.notes.trim(),
     }
-    onAddCustomer?.(newCust)
-    setSelectedId(newCust.id)
+    const created = await onAddCustomer?.(payload)
+    if (created?.id) setSelectedId(created.id)
     setShowAdd(false)
     setForm({ name: '', phone: '', email: '', address: '', notes: '' })
   }

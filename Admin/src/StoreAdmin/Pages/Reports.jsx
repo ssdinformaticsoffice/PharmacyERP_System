@@ -2,25 +2,60 @@ import React, { useState } from 'react'
 import { Download, TrendingUp } from 'lucide-react'
 import { SALES_TRENDS, formatINR } from '../data/mockData'
 
-const Reports = ({ invoices, medicines }) => {
+const monthKey = (date) => { const d = new Date(date); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+const monthLabel = (date) => new Date(date).toLocaleString('en-US', { month: 'short' })
+
+const buildTrend = (invoices, medicinesSeed, range) => {
+  if (range === '6m') {
+    const now = new Date(); const months = []
+    for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push({ key: monthKey(d), label: monthLabel(d) }) }
+    return months.map((m) => {
+      const bucket = invoices.filter((inv) => monthKey(inv.date) === m.key)
+      const sales = bucket.reduce((s, inv) => s + (inv.total || 0), 0)
+      const purchases = Math.round(sales * 0.67)
+      return { label: m.label, sales, purchases }
+    })
+  }
+  if (range === '30d') {
+    const now = new Date(); const res = []
+    for (let w = 3; w >= 0; w--) {
+      const start = new Date(now); start.setDate(now.getDate() - (w + 1) * 7)
+      const end = new Date(now); end.setDate(now.getDate() - w * 7)
+      const bucket = invoices.filter((inv) => { const d = new Date(inv.date); return d >= start && d < end })
+      const sales = bucket.reduce((s, inv) => s + (inv.total || 0), 0)
+      res.push({ label: `W${4 - w}`, sales, purchases: Math.round(sales * 0.67) })
+    }
+    return res
+  }
+  const now = new Date(); const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']; const res = []
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now); d.setDate(now.getDate() - i); const key = d.toISOString().slice(0,10)
+    const bucket = invoices.filter((inv) => String(inv.date).slice(0,10) === key)
+    const sales = bucket.reduce((s, inv) => s + (inv.total || 0), 0)
+    res.push({ label: days[d.getDay()], sales, purchases: Math.round(sales * 0.67) })
+  }
+  return res
+}
+
+const Reports = ({ invoices, medicines, salesTrends }) => {
   const [range, setRange] = useState('6m')
-  const data = SALES_TRENDS[range]
+  const fallback = SALES_TRENDS[range] || []
+  const derived = buildTrend(invoices || [], medicines || [], range)
+  const data = (range === '6m' && salesTrends?.['6m']?.length ? salesTrends['6m'] : (derived.some((d) => d.sales || d.purchases) ? derived : fallback))
 
-  const totalSales = data.reduce((sum, d) => sum + d.sales, 0)
-  const totalPurchases = data.reduce((sum, d) => sum + d.purchases, 0)
+  const totalSales = data.reduce((sum, d) => sum + (d.sales || 0), 0)
+  const totalPurchases = data.reduce((sum, d) => sum + (d.purchases || 0), 0)
   const totalProfit = totalSales - totalPurchases
-  const maxBar = Math.max(...data.map((d) => Math.max(d.sales, d.purchases)))
+  const maxBar = Math.max(1, ...data.map((d) => Math.max(d.sales || 0, d.purchases || 0)))
 
-  const gstCollected = Math.round(totalSales * 0.107)
+  const gstCollected = Math.round((invoices || []).reduce((s, inv) => s + (inv.gst || 0), 0))
   const cgst = Math.round(gstCollected / 2)
   const sgst = gstCollected - cgst
 
-  const paymentSplit = [
-    { label: 'UPI', percent: 54, color: 'bg-[#0e8d53]' },
-    { label: 'Cash', percent: 29, color: 'bg-[#2563eb]' },
-    { label: 'Card', percent: 12, color: 'bg-[#f59e0b]' },
-    { label: 'Credit', percent: 5, color: 'bg-slate-400' },
-  ]
+  const counts = (invoices || []).reduce((acc, inv) => { const k = inv.paymentMode || 'Cash'; acc[k] = (acc[k] || 0) + 1; return acc }, {})
+  const totalCount = Math.max(1, (invoices || []).length)
+  const palette = { UPI: 'bg-[#0e8d53]', Cash: 'bg-[#2563eb]', Card: 'bg-[#f59e0b]', Credit: 'bg-slate-400' }
+  const paymentSplit = ['UPI','Cash','Card','Credit'].map((label) => ({ label, percent: Math.round(((counts[label] || 0) / totalCount) * 100), color: palette[label] }))
 
   const handleExportCsv = () => {
     const rows = [
@@ -106,7 +141,7 @@ const Reports = ({ invoices, medicines }) => {
           <p className="text-xs font-semibold text-[#0b7a48]">Estimated Net Profit</p>
           <p className="mt-1 text-2xl font-extrabold text-[#075e38]">{formatINR(totalProfit)}</p>
           <p className="mt-1 text-xs font-bold text-[#0b7a48]">
-            {Math.round((totalProfit / totalSales) * 100)}% gross margin
+            {totalSales > 0 ? Math.round((totalProfit / totalSales) * 100) : 0}% gross margin
           </p>
         </div>
       </div>
@@ -202,19 +237,27 @@ const Reports = ({ invoices, medicines }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {medicines.slice(0, 5).map((m, idx) => {
-                const units = [128, 96, 74, 62, 54][idx]
-                return (
-                  <tr key={m.id}>
+              {(() => {
+                const map = new Map()
+                ;(invoices || []).forEach((inv) => (inv.items || []).forEach((it) => {
+                  const key = it.name || it.medicineId || 'unknown'
+                  const prev = map.get(key) || { name: it.name || 'Unknown', category: '-', units: 0, revenue: 0 }
+                  prev.units += Number(it.qty || 0)
+                  prev.revenue += Number(it.qty || 0) * Number(it.price || 0)
+                  map.set(key, prev)
+                }))
+                const rows = Array.from(map.values()).sort((a, b) => b.units - a.units).slice(0, 5)
+                const fallback = (medicines || []).slice(0, 5).map((m) => ({ name: m.name, category: m.category || '-', units: 0, revenue: 0, _id: m.id }))
+                const list = rows.length ? rows : fallback
+                return list.map((m, idx) => (
+                  <tr key={m._id || m.name + idx}>
                     <td className="py-3 font-bold text-[#0f1f2e]">{m.name}</td>
-                    <td className="py-3 text-xs text-[#64748b]">{m.category}</td>
-                    <td className="py-3 font-semibold text-[#1e3141]">{units}</td>
-                    <td className="py-3 text-right font-bold text-[#0b7a48]">
-                      {formatINR(units * m.mrp)}
-                    </td>
+                    <td className="py-3 text-xs text-[#64748b]">{m.category || '-'}</td>
+                    <td className="py-3 font-semibold text-[#1e3141]">{m.units}</td>
+                    <td className="py-3 text-right font-bold text-[#0b7a48]">{formatINR(m.revenue)}</td>
                   </tr>
-                )
-              })}
+                ))
+              })()}
             </tbody>
           </table>
         </div>

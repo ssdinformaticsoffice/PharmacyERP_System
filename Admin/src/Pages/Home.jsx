@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { adminApi, setAuthSession } from '../StoreAdmin/services/api'
 import {
   AlertTriangle,
   ArrowRight,
@@ -159,15 +160,29 @@ const Home = () => {
   const [authModal, setAuthModal] = useState(null) // { mode: 'login' | 'register', planName?: string }
   const [demoOpen, setDemoOpen] = useState(false)
   const [loginEmail, setLoginEmail] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [loginError, setLoginError] = useState('')
+  const [loginLoading, setLoginLoading] = useState(false)
 
   const openAuth = (mode, planName) => {
     setAuthModal({ mode, planName })
   }
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault()
-    setAuthModal(null)
-    navigate('/admin')
+    setLoginError('')
+    setLoginLoading(true)
+    try {
+      const data = await adminApi.login({ email: loginEmail, password: loginPassword })
+      setAuthSession(data.token, data.admin, data.pharmacy)
+      setAuthModal(null)
+      setLoginPassword('')
+      navigate('/admin')
+    } catch (err) {
+      setLoginError(err?.message || 'Login failed')
+    } finally {
+      setLoginLoading(false)
+    }
   }
 
   return (
@@ -672,16 +687,21 @@ const Home = () => {
                   <input
                     type="password"
                     required
-                    placeholder="••••••••"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="********"
                     className="w-full rounded-full border border-slate-200 px-4 py-2.5 text-sm outline-none transition focus:border-[#0c854e] focus:ring-2 focus:ring-[#0c854e]/15"
                   />
                 </div>
 
+                {loginError && <p className="text-xs font-semibold text-red-600">{loginError}</p>}
+
                 <button
                   type="submit"
-                  className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0d8c53] to-[#07663c] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:from-[#109a5c] hover:to-[#087344]"
+                  disabled={loginLoading}
+                  className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0d8c53] to-[#07663c] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:from-[#109a5c] hover:to-[#087344] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <span>Sign In to Admin</span>
+                  <span>{loginLoading ? 'Signing in...' : 'Sign In to Admin'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>

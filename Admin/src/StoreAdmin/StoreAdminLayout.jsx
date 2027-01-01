@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   BarChart3,
@@ -32,6 +32,7 @@ import {
   INITIAL_STORE,
 } from './data/mockData'
 import { loadMedicinesData, loadStoreData, saveMedicinesData, saveStoreData } from '../PublicSite/storeStorage'
+import { adminApi, clearAuthSession, getAuthToken } from './services/api'
 
 const MENU_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -44,6 +45,23 @@ const MENU_ITEMS = [
   { id: 'profile', label: 'Profile', icon: User },
 ]
 
+const EMPTY_STORE = {
+  ...INITIAL_STORE,
+  name: 'Pharmacy',
+  owner: 'Admin',
+  initials: 'PH',
+  ownerInitials: 'A',
+  subdomain: '',
+  domain: '',
+  email: '',
+  phone: '',
+  drugLicense: '',
+  gstNumber: '',
+  address: '',
+  whatsapp: '',
+  trialDaysLeft: 0,
+}
+
 const StoreAdminLayout = () => {
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('dashboard')
@@ -52,11 +70,58 @@ const StoreAdminLayout = () => {
   const [showNotif, setShowNotif] = useState(false)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
 
-  const [store, setStore] = useState(() => loadStoreData(INITIAL_STORE.subdomain))
-  const [medicines, setMedicines] = useState(() => loadMedicinesData(INITIAL_STORE.subdomain))
-  const [customers, setCustomers] = useState(INITIAL_CUSTOMERS)
-  const [invoices, setInvoices] = useState(INITIAL_INVOICES)
+  const [store, setStore] = useState(EMPTY_STORE)
+  const [medicines, setMedicines] = useState([])
+  const [customers, setCustomers] = useState([])
+  const [invoices, setInvoices] = useState([])
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS)
+  const [stats, setStats] = useState(null)
+  const [salesTrends, setSalesTrends] = useState(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let mounted = true
+    const load = async () => {
+      const token = getAuthToken()
+      if (!token) {
+        navigate('/', { replace: true })
+        return
+      }
+      try {
+        setLoading(true)
+        const data = await adminApi.bundle()
+        if (!mounted) return
+        setStore((prev) => ({ ...prev, ...data.store }))
+        setMedicines(data.medicines || [])
+        setCustomers(data.customers || [])
+        setInvoices(data.invoices || [])
+        setStats(data.stats || null)
+        setSalesTrends(data.salesTrends || null)
+        if (data.store) saveStoreData({ ...loadStoreData(data.store.subdomain || INITIAL_STORE.subdomain), ...data.store })
+        if (data.store?.subdomain) saveMedicinesData(data.store.subdomain, data.medicines || [])
+        const lowCount = data.stats?.lowStockMedicines || 0
+        const outCount = data.stats?.outOfStockCount || 0
+        const sysNotes = []
+        if (lowCount > 0) sysNotes.push({ id: 'sys-low', title: `Low stock: ${lowCount} medicines`, desc: `${outCount} out of stock. Review Medicines & Stock.`, time: 'Now', type: 'alert', unread: true })
+        if (data.subscription && data.subscription.daysRemaining <= 7) sysNotes.push({ id: 'sys-sub', title: 'Subscription reminder', desc: `${data.subscription.daysRemaining} day(s) remaining on ${data.subscription.plan}.`, time: 'Now', type: 'info', unread: true })
+        setNotifications((prev) => {
+          const keep = prev.filter((n) => !String(n.id).startsWith('sys-'))
+          return [...sysNotes, ...keep].slice(0, 12)
+        })
+      } catch (err) {
+        if (err?.status === 401 || err?.status === 403) {
+          clearAuthSession()
+          navigate('/', { replace: true })
+          return
+        }
+        setNotifications((prev) => [{ id: `err-${Date.now()}`, title: 'Could not load dashboard data', desc: err?.message || 'Check backend connection.', time: 'Now', type: 'alert', unread: true }, ...prev].slice(0, 12))
+      } finally {
+        if (mounted) setLoading(false)
+      }
+    }
+    load()
+    return () => { mounted = false }
+  }, [navigate])
 
   const unreadCount = notifications.filter((n) => n.unread).length
   const currentMenu = MENU_ITEMS.find((item) => item.id === activeTab) || MENU_ITEMS[0]
@@ -66,87 +131,133 @@ const StoreAdminLayout = () => {
     if (!q) return null
     return {
       medicines: medicines
-        .filter((m) => m.name.toLowerCase().includes(q) || m.brand.toLowerCase().includes(q))
+        .filter((m) => (m.name || '').toLowerCase().includes(q) || (m.brand || '').toLowerCase().includes(q))
         .slice(0, 3),
       customers: customers
-        .filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q))
+        .filter((c) => (c.name || '').toLowerCase().includes(q) || (c.phone || '').includes(q))
         .slice(0, 3),
       invoices: invoices
-        .filter((i) => i.id.toLowerCase().includes(q) || i.customerName.toLowerCase().includes(q))
+        .filter((i) => (i.id || '').toLowerCase().includes(q) || (i.customerName || '').toLowerCase().includes(q))
         .slice(0, 2),
     }
   }, [globalSearch, medicines, customers, invoices])
 
-  const handleUpdateStore = (patch) => {
-    setStore((prev) => {
-      const next = { ...prev, ...patch }
+  const refreshBundle = async () => {
+    const data = await adminApi.bundle()
+    setStore((prev) => ({ ...prev, ...data.store }))
+    setMedicines(data.medicines || [])
+    setCustomers(data.customers || [])
+    setInvoices(data.invoices || [])
+    setStats(data.stats || null)
+    setSalesTrends(data.salesTrends || null)
+    if (data.store?.subdomain) saveMedicinesData(data.store.subdomain, data.medicines || [])
+    return data
+  }
+
+  const handleUpdateStore = async (patch) => {
+    const prev = store
+    const next = { ...prev, ...patch }
+    setStore(next)
+    try {
+      const payload = {
+        name: next.name,
+        ownerName: next.owner || next.ownerName,
+        phone: next.phone,
+        drugLicense: next.drugLicense,
+        gstNumber: next.gstNumber,
+        address: next.address,
+        website: {
+          ...(prev.website || {}),
+          tagline: next.tagline,
+          whatsapp: next.whatsapp,
+          shopMode: next.shopMode,
+          invoicePrefix: next.invoicePrefix,
+          gstRate: next.gstRate,
+        },
+      }
+      await adminApi.updateProfile(payload)
       saveStoreData(next)
-      return next
-    })
-  }
-
-  const handleCreateInvoice = (invoice) => {
-    setInvoices((prev) => [invoice, ...prev])
-    // Decrement sold medicine stock
-    setMedicines((prev) => {
-      const next = prev.map((m) => {
-        const sold = invoice.items.find((it) => it.id === m.id)
-        return sold ? { ...m, stock: Math.max(0, m.stock - sold.qty) } : m
-      })
-      saveMedicinesData(store.subdomain, next)
-      return next
-    })
-    // Update customer totals if linked
-    if (invoice.customerId) {
-      setCustomers((prev) =>
-        prev.map((c) =>
-          c.id === invoice.customerId
-            ? {
-                ...c,
-                visits: c.visits + 1,
-                totalSpent: c.totalSpent + invoice.total,
-                pendingDue: invoice.status === 'Pending' ? c.pendingDue + invoice.total : c.pendingDue,
-                lastVisit: invoice.date,
-              }
-            : c
-        )
-      )
+    } catch (err) {
+      setStore(prev)
+      window.alert(err?.message || 'Failed to update profile')
     }
-    setNotifications((prev) => [
-      {
-        id: `n-${Date.now()}`,
-        title: `New bill ${invoice.id} created`,
-        desc: `₹${invoice.total} • ${invoice.customerName} (${invoice.paymentMode})`,
-        time: 'Just now',
-        type: 'success',
-        unread: true,
-      },
-      ...prev,
-    ])
   }
 
-  const handleAddMedicine = (med) => {
-    setMedicines((prev) => {
-      const next = [med, ...prev]
-      saveMedicinesData(store.subdomain, next)
-      return next
-    })
+  const handleCreateInvoice = async (invoice) => {
+    try {
+      const payload = {
+        customerId: invoice.customerId || undefined,
+        customerName: invoice.customerName,
+        items: invoice.items.map((it) => ({ medicineId: it.id, qty: it.qty, price: it.price })),
+        discount: invoice.discount || 0,
+        gst: invoice.gst || 0,
+        paymentMode: invoice.paymentMode,
+        paymentStatus: invoice.status,
+      }
+      const res = await adminApi.createSale(payload)
+      await refreshBundle()
+      const created = res?.data
+      const inv = res?.invoice
+      const mapped = inv ? {
+        ...inv,
+        id: inv.invoiceNumber || inv._id,
+        date: inv.date ? String(inv.date).slice(0, 10) : invoice.date,
+        time: inv.date ? new Date(inv.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : invoice.time,
+        status: inv.status || inv.paymentStatus,
+        items: (inv.items || []).map((i) => ({ name: i.name, qty: i.qty, price: i.price })),
+      } : { ...invoice, id: created?.invoiceNumber || invoice.id }
+      setNotifications((prev) => [{ id: 'n-' + Date.now(), title: 'New bill ' + mapped.id + ' created', desc: 'Rs ' + (mapped.total ?? invoice.total) + ' - ' + (mapped.customerName || invoice.customerName) + ' (' + (mapped.paymentMode || invoice.paymentMode) + ')', time: 'Just now', type: 'success', unread: true }, ...prev].slice(0, 12))
+      return mapped
+    } catch (err) {
+      window.alert(err?.message || 'Failed to create bill')
+      return null
+    }
   }
 
-  const handleAdjustStock = (id, delta) => {
-    setMedicines((prev) => {
-      const next = prev.map((m) => (m.id === id ? { ...m, stock: Math.max(0, m.stock + delta) } : m))
-      saveMedicinesData(store.subdomain, next)
-      return next
-    })
+  const handleAddMedicine = async (med) => {
+    try {
+      const payload = { ...med }
+      delete payload.id
+      await adminApi.createMedicine(payload)
+      await refreshBundle()
+    } catch (err) {
+      window.alert(err?.message || 'Failed to add medicine')
+    }
   }
 
-  const handleAddCustomer = (cust) => {
-    setCustomers((prev) => [cust, ...prev])
+  const handleAdjustStock = async (id, delta) => {
+    try {
+      await adminApi.adjustStock(id, delta)
+      await refreshBundle()
+    } catch (err) {
+      window.alert(err?.message || 'Failed to adjust stock')
+    }
   }
 
+  const handleAddCustomer = async (cust) => {
+    try {
+      const payload = { ...cust }
+      delete payload.id
+      delete payload.lastVisit
+      delete payload.visits
+      delete payload.totalSpent
+      delete payload.pendingDue
+      const res = await adminApi.createCustomer(payload)
+      await refreshBundle()
+      const created = res?.data
+      return created ? { ...created, id: created._id || created.id } : null
+    } catch (err) {
+      window.alert(err?.message || 'Failed to add customer')
+      return null
+    }
+  }
   const markAllRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
+  }
+
+  const handleLogout = () => {
+    clearAuthSession()
+    navigate('/')
   }
 
   const handleNav = (id) => {
@@ -184,8 +295,8 @@ const StoreAdminLayout = () => {
             onAddCustomer={handleAddCustomer}
           />
         )
-      case 'reports':
-        return <Reports invoices={invoices} medicines={medicines} />
+        case 'reports':
+        return <Reports invoices={invoices} medicines={medicines} salesTrends={salesTrends} />
       case 'website':
         return (
           <Website
@@ -207,6 +318,8 @@ const StoreAdminLayout = () => {
             invoices={invoices}
             store={store}
             onNavigate={handleNav}
+            stats={stats}
+            salesTrends={salesTrends}
           />
         )
     }
@@ -287,7 +400,7 @@ const StoreAdminLayout = () => {
           <button
             type="button"
             title="Logout to Home"
-            onClick={() => navigate('/')}
+            onClick={handleLogout}
             className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
           >
             <LogOut className="h-4 w-4" />
@@ -500,7 +613,7 @@ const StoreAdminLayout = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => navigate('/')}
+                    onClick={handleLogout}
                     className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
                   >
                     <LogOut className="h-3.5 w-3.5" /> Logout
