@@ -10,6 +10,7 @@ import AllUsers from '../Pages/AllUsers';
 import Payments from '../Pages/Payments';
 import Reports from '../Pages/Reports';
 import Settings from '../Pages/Settings';
+import Profile from '../Pages/Profile';
 import NotFound from '../Pages/NotFound';
 
 export default function AppRoutes({
@@ -130,6 +131,10 @@ export default function AppRoutes({
         />
         <Route path="reports" element={<Reports onToast={onToast} />} />
         <Route path="settings" element={<Settings onToast={onToast} />} />
+        <Route
+          path="profile"
+          element={<Profile authUser={authUser} onToast={onToast} />}
+        />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
