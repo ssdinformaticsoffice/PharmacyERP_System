@@ -9,10 +9,12 @@ import {
 } from "../controller/medicine.controller.js";
 import { protectAdmin } from "../middlewares/adminAuth.middleware.js";
 import { checkSubscription } from "../middlewares/subscription.middleware.js";
+import { uploadMedicineImage } from "../controller/imageUpload.controller.js";
 
 const router = express.Router();
 router.use(protectAdmin, checkSubscription);
 
+router.post("/upload-image", express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb" }), uploadMedicineImage);
 router.get("/", getMedicines);
 router.get("/:id", getMedicine);
 router.post("/", createMedicine);

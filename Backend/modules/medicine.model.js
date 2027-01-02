@@ -14,6 +14,7 @@ const medicineSchema = new mongoose.Schema(
     },
     name: { type: String, required: true, trim: true },
     brand: { type: String, default: "", trim: true },
+    salt: { type: String, default: "", trim: true },
     category: { type: String, default: "General", trim: true },
     batch: { type: String, default: "", trim: true },
     expiry: { type: String, default: "", trim: true },
@@ -24,6 +25,7 @@ const medicineSchema = new mongoose.Schema(
     gst: { type: Number, default: 12, min: 0, max: 100 },
     rack: { type: String, default: "", trim: true },
     description: { type: String, default: "", trim: true },
+    image: { type: String, default: "", trim: true },
     isPublic: { type: Boolean, default: true },
   },
   { timestamps: true }

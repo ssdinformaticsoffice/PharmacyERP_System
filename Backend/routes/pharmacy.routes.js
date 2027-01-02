@@ -16,7 +16,7 @@ const router = express.Router();
 
 // Public plans for landing/registration (superadmin-managed)
 router.get("/public-plans", async (req, res) => {
-  const plans = await Plan.find({ isActive: true }).sort({ sortOrder: 1, createdAt: 1 }).limit(3).lean();
+  const plans = await Plan.find({ isActive: true }).sort({ sortOrder: 1, createdAt: 1 }).lean();
   return res.status(200).json({ success: true, data: plans });
 });
 

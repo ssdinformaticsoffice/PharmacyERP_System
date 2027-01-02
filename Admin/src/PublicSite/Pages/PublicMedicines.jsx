@@ -4,25 +4,13 @@ import {
   CheckCircle2,
   MessageCircle,
   Minus,
+  Pill,
   Plus,
   Search,
   ShoppingBag,
   X,
 } from 'lucide-react'
 import { formatINR } from '../../StoreAdmin/data/mockData'
-import prodParacetamol from '../../assets/prod-paracetamol.jpg'
-import prodCoughSyrup from '../../assets/prod-cough-syrup.jpg'
-import prodOmeprazole from '../../assets/prod-omeprazole.jpg'
-import prodAzithromycin from '../../assets/prod-azithromycin.jpg'
-
-const getProductImage = (med) => {
-  const n = med.name.toLowerCase()
-  if (n.includes('cough') || n.includes('syrup')) return prodCoughSyrup
-  if (n.includes('pantoprazole') || n.includes('omeprazole')) return prodOmeprazole
-  if (n.includes('azithromycin') || n.includes('amoxicillin')) return prodAzithromycin
-  return prodParacetamol
-}
-
 const PublicMedicines = () => {
   const { store, medicines, waHref } = useOutletContext()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -159,11 +147,11 @@ const PublicMedicines = () => {
                 className="flex flex-col overflow-hidden rounded-2xl border border-[#e7dfd3] bg-white shadow-2xs transition hover:-translate-y-0.5 hover:border-[#b9d9d1]"
               >
                 <div className="relative flex h-[155px] items-center justify-center bg-[#f6f7f6] p-3">
-                  <img
-                    src={getProductImage(med)}
-                    alt={med.name}
-                    className="h-full w-full rounded-xl object-contain"
-                  />
+                  {med.image ? (
+                    <img src={med.image} alt={med.name} className="h-full w-full rounded-xl object-contain" />
+                  ) : (
+                    <Pill className="h-12 w-12 text-[#9ab8ae]" aria-hidden="true" />
+                  )}
                   <span
                     className={`absolute right-3 top-3 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
                       !available

@@ -160,9 +160,13 @@ export default function Layout({
 
       <div className="p-3 border-t border-white/10 bg-[#0A2E30]">
         <div className="flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-colors">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-teal-400 to-sky-500 flex items-center justify-center text-xs font-bold text-[#0A2E30] shrink-0">
-            AM
-          </div>
+          {authUser?.avatar ? (
+            <img src={authUser.avatar} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+          ) : (
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-teal-400 to-sky-500 flex items-center justify-center text-xs font-bold text-[#0A2E30] shrink-0">
+              AM
+            </div>
+          )}
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-white truncate">
               {authUser?.name || 'Dr. Aarav Mehta'}

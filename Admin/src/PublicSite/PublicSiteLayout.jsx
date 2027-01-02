@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useParams } from 'react-router-dom'
 import { Mail, MapPin, Menu, MessageCircle, Phone, X } from 'lucide-react'
 import { FaInstagram, FaWhatsapp } from 'react-icons/fa6'
-import { extractCityArea, loadMedicinesData, loadStoreData } from './storeStorage'
+import { extractCityArea, loadStoreData, saveStoreData } from './storeStorage'
+import { adminApi } from '../StoreAdmin/services/api'
 
 const OrangeCross = ({ className = 'h-9 w-9' }) => (
   <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
@@ -18,9 +19,56 @@ const OrangeCross = ({ className = 'h-9 w-9' }) => (
 const PublicSiteLayout = () => {
   const { subdomain = 'sudheer' } = useParams()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [store, setStore] = useState(() => loadStoreData(subdomain))
+  const [medicineState, setMedicineState] = useState({ subdomain, medicines: [] })
+  const medicines = medicineState.subdomain === subdomain ? medicineState.medicines : []
+  const [siteError, setSiteError] = useState('')
 
-  const store = useMemo(() => loadStoreData(subdomain), [subdomain])
-  const medicines = useMemo(() => loadMedicinesData(subdomain), [subdomain])
+  useEffect(() => {
+    let active = true
+    adminApi.publicSite(subdomain)
+      .then(({ pharmacy, medicines: publicMedicines = [] }) => {
+        if (!active) return
+        const address = String(pharmacy.address || '').trim()
+        const city = String(pharmacy.city || '').trim()
+        const state = String(pharmacy.state || '').trim()
+        const addressSuffix = [city, state].filter(Boolean).join(', ')
+        const fullAddress = !address
+          ? addressSuffix
+          : addressSuffix && address.toLowerCase().endsWith(addressSuffix.toLowerCase())
+            ? address
+            : [address, city, state].filter(Boolean).join(', ')
+        const websiteStore = {
+          ...loadStoreData(subdomain),
+          name: pharmacy.website?.name || pharmacy.name,
+          websiteName: pharmacy.website?.name || pharmacy.name,
+          logo: pharmacy.website?.logo || '',
+          tagline: pharmacy.website?.tagline || '',
+          phone: pharmacy.phone || '',
+          email: pharmacy.email || '',
+          address: fullAddress,
+          whatsapp: pharmacy.website?.whatsapp || pharmacy.phone || '',
+          shopMode: pharmacy.website?.shopMode || 'stock_only',
+          subdomain: pharmacy.subdomain,
+          domain: `${pharmacy.subdomain}.pharmacy.com`,
+        }
+        const medicinesWithIds = publicMedicines.map((medicine) => ({
+          ...medicine,
+          id: String(medicine._id || medicine.id),
+        }))
+        setStore(websiteStore)
+        setMedicineState({ subdomain, medicines: medicinesWithIds })
+        setSiteError('')
+        saveStoreData(websiteStore)
+      })
+      .catch((error) => {
+        if (active) setSiteError(error.message || 'Could not load live pharmacy website data.')
+      })
+    return () => {
+      active = false
+    }
+  }, [subdomain])
+
   const locationLabel = useMemo(() => extractCityArea(store.address), [store.address])
   const basePath = `/site/${store.subdomain}`
 
@@ -44,7 +92,11 @@ const PublicSiteLayout = () => {
         <div className="mx-auto flex h-[76px] max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
           {/* Store Logo */}
           <NavLink to={basePath} className="inline-flex items-center gap-2.5">
-            <OrangeCross className="h-9 w-9 shrink-0" />
+            {store.logo ? (
+              <img src={store.logo} alt={`${store.name} logo`} className="h-9 w-9 shrink-0 rounded-lg object-contain" />
+            ) : (
+              <OrangeCross className="h-9 w-9 shrink-0" />
+            )}
             <div className="leading-tight">
               <div className="font-serif text-[1.15rem] font-bold tracking-tight text-[#0e4741]">
                 {store.name}
@@ -53,6 +105,11 @@ const PublicSiteLayout = () => {
                 <span>{locationLabel}</span>
                 <span className="inline-block h-[2px] w-4 rounded-full bg-[#eb633c]" />
               </div>
+              {store.tagline && (
+                <div className="mt-0.5 max-w-[230px] truncate text-[10px] font-medium text-[#5b6f6c]">
+                  {store.tagline}
+                </div>
+              )}
             </div>
           </NavLink>
 
@@ -142,6 +199,11 @@ const PublicSiteLayout = () => {
 
       {/* Active Page */}
       <main className="flex-1">
+        {siteError && (
+          <div role="alert" className="bg-amber-50 px-5 py-2 text-center text-xs font-medium text-amber-900">
+            Live website data could not be refreshed: {siteError}
+          </div>
+        )}
         <Outlet context={{ store, medicines, locationLabel, basePath, waHref, cleanPhone }} />
       </main>
 
@@ -151,7 +213,11 @@ const PublicSiteLayout = () => {
           {/* Logo */}
           <div className="lg:col-span-3">
             <div className="inline-flex items-center gap-2.5">
-              <OrangeCross className="h-9 w-9 shrink-0" />
+              {store.logo ? (
+                <img src={store.logo} alt={`${store.name} logo`} className="h-9 w-9 shrink-0 rounded-lg bg-white object-contain" />
+              ) : (
+                <OrangeCross className="h-9 w-9 shrink-0" />
+              )}
               <div className="leading-tight">
                 <div className="font-serif text-lg font-bold text-white">{store.name}</div>
                 <div className="text-[11px] font-medium text-emerald-100/80">{locationLabel}</div>

@@ -47,7 +47,27 @@ export async function apiRequest(path, { method = 'GET', body, auth = true } = {
   return data
 }
 
+async function uploadImage(path, file) {
+  const headers = { 'Content-Type': file.type }
+  const token = getAuthToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers,
+    body: file,
+  })
+  const data = await parseJson(res)
+  if (!res.ok || data?.success === false) {
+    const err = new Error(data?.message || `Request failed (${res.status})`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  return data
+}
+
 const PLAN_KEY_TO_UI = { free_trial: 'Starter', monthly: 'Growth', yearly: 'Enterprise' }
+const PLAN_TYPE_TO_UI = PLAN_KEY_TO_UI
 const PLAN_COLORS = ['bg-teal-600', 'bg-sky-600', 'bg-indigo-600', 'bg-emerald-600', 'bg-cyan-600', 'bg-amber-600', 'bg-violet-600', 'bg-rose-600']
 
 const STATUS_TO_UI = {
@@ -92,6 +112,7 @@ export const normalizePlanName = (plan) => {
   if (!plan) return 'Starter'
   const p = typeof plan === 'string' ? { key: plan, name: plan } : plan
   if (PLAN_KEY_TO_UI[p.key]) return PLAN_KEY_TO_UI[p.key]
+  if (PLAN_TYPE_TO_UI[p.planType]) return PLAN_TYPE_TO_UI[p.planType]
   if (['Starter', 'Growth', 'Enterprise'].includes(p.name)) return p.name
   if (p.monthlyPrice === 499 || p.amount === 499) return 'Enterprise'
   if (p.monthlyPrice === 199 || p.amount === 199) return 'Growth'
@@ -123,13 +144,18 @@ export const normalizeTenant = (p, index = 0) => ({
 export const normalizePlan = (p, index = 0) => ({
   id: p._id || p.id || keyOf(p),
   key: p.key,
+  planType: p.planType || (['free_trial', 'monthly', 'yearly'].includes(p.key) ? p.key : 'monthly'),
   name: normalizePlanName(p),
+  planName: p.name || '',
   tagline: p.tagline || 'Custom pharmacy tier',
   monthlyPrice: Number(p.monthlyPrice ?? p.amount ?? 0),
   annualPrice: Number(p.annualPrice ?? Math.round(Number(p.monthlyPrice ?? p.amount ?? 0) * 0.8)),
+  durationDays: Number(p.durationDays) || ({ free_trial: 14, monthly: 30, yearly: 365 }[p.planType || p.key] || 30),
   branchesLimit: p.branchesLimit || 'Flexible branches',
   usersLimit: p.usersLimit || 'Flexible staff users',
   storage: p.storage || 'Standard cloud storage',
+  isActive: p.isActive !== false,
+  sortOrder: Number(p.sortOrder) || 0,
   activeTenants: Number(p.activeTenants) || 0,
   popular: Boolean(p.popular),
   accent: ['border-slate-200', 'border-teal-500 ring-2 ring-teal-500/15', 'border-sky-300'][index % 3],
@@ -232,6 +258,7 @@ export const superAdminApi = {
   login: (payload) => apiRequest('/api/super-admin/auth/login', { method: 'POST', body: payload, auth: false }),
   signup: (payload) => apiRequest('/api/super-admin/auth/create', { method: 'POST', body: payload, auth: false }),
   profile: () => apiRequest('/api/super-admin/auth/profile'),
+  uploadProfileAvatar: (file) => uploadImage('/api/super-admin/auth/profile/avatar', file),
   updateProfile: (payload) => apiRequest('/api/super-admin/auth/profile', { method: 'PATCH', body: payload }),
   changePassword: (payload) => apiRequest('/api/super-admin/auth/change-password', { method: 'POST', body: payload }),
   bootstrap: () => apiRequest('/api/super-admin/dashboard/overview'),
@@ -244,6 +271,7 @@ export const superAdminApi = {
   plans: () => apiRequest('/api/super-admin/plans'),
   createPlan: (payload) => apiRequest('/api/super-admin/plans', { method: 'POST', body: payload }),
   updatePlan: (id, payload) => apiRequest(`/api/super-admin/plans/${id}`, { method: 'PATCH', body: payload }),
+  deletePlan: (id) => apiRequest(`/api/super-admin/plans/${id}`, { method: 'DELETE' }),
   users: () => apiRequest('/api/super-admin/users'),
   inviteUser: (payload) => apiRequest('/api/super-admin/users', { method: 'POST', body: payload }),
   updateUserStatus: (id, isActive) => apiRequest(`/api/super-admin/users/${id}/status`, { method: 'PATCH', body: { isActive } }),

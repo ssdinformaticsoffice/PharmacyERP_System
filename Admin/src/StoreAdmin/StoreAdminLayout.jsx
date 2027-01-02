@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareText,
   Package,
   ReceiptText,
   Search,
@@ -23,6 +24,7 @@ import MedicinesStock from './Pages/MedicinesStock'
 import Customers from './Pages/Customers'
 import Reports from './Pages/Reports'
 import Website from './Pages/Website'
+import Enquiries from './Pages/Enquiries'
 import Settings from './Pages/Settings'
 import Profile from './Pages/Profile'
 import {
@@ -31,7 +33,7 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_STORE,
 } from './data/mockData'
-import { loadMedicinesData, loadStoreData, saveMedicinesData, saveStoreData } from '../PublicSite/storeStorage'
+import { loadStoreData, saveMedicinesData, saveStoreData } from '../PublicSite/storeStorage'
 import { adminApi, clearAuthSession, getAuthToken } from './services/api'
 
 const MENU_ITEMS = [
@@ -39,6 +41,7 @@ const MENU_ITEMS = [
   { id: 'billing', label: 'Billing', icon: ReceiptText },
   { id: 'medicines', label: 'Medicines & Stock', icon: Package },
   { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'enquiries', label: 'Contact Enquiries', icon: MessageSquareText },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'website', label: 'Website', icon: Globe },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
@@ -75,6 +78,7 @@ const StoreAdminLayout = () => {
   const [medicines, setMedicines] = useState([])
   const [customers, setCustomers] = useState([])
   const [invoices, setInvoices] = useState([])
+  const [enquiries, setEnquiries] = useState([])
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS)
   const [stats, setStats] = useState(null)
   const [salesTrends, setSalesTrends] = useState(null)
@@ -100,6 +104,9 @@ const StoreAdminLayout = () => {
         setMedicines(data.medicines || [])
         setCustomers(data.customers || [])
         setInvoices(data.invoices || [])
+        const enquiryData = await adminApi.getEnquiries()
+        if (!mounted) return
+        setEnquiries(enquiryData.data || [])
         setStats(data.stats || null)
         setSalesTrends(data.salesTrends || null)
         if (data.store) saveStoreData({ ...loadStoreData(data.store.subdomain || INITIAL_STORE.subdomain), ...data.store })
@@ -125,7 +132,7 @@ const StoreAdminLayout = () => {
             if (mounted) {
               setPlanGate({ open: true, message: msg })
               try { const sub = await adminApi.mySubscription(); if (mounted) setSubscriptionInfo(sub.subscription || null) } catch {}
-              try { const pl = await adminApi.publicPlans(); if (mounted) setPlans((pl.data || []).filter(x=>x.isActive !== false).sort((x,y)=>Number(x.sortOrder??0)-Number(y.sortOrder??0)).slice(0,3)) } catch {}
+              try { const pl = await adminApi.publicPlans(); if (mounted) setPlans((pl.data || []).filter(x=>x.isActive !== false).sort((x,y)=>Number(x.sortOrder??0)-Number(y.sortOrder??0))) } catch {}
             }
             return
           }
@@ -182,11 +189,14 @@ const StoreAdminLayout = () => {
         name: next.name,
         ownerName: next.owner || next.ownerName,
         phone: next.phone,
+        avatar: next.avatar || '',
         drugLicense: next.drugLicense,
         gstNumber: next.gstNumber,
         address: next.address,
         website: {
           ...(prev.website || {}),
+          name: next.websiteName || next.name,
+          logo: next.logo || '',
           tagline: next.tagline,
           whatsapp: next.whatsapp,
           shopMode: next.shopMode,
@@ -196,9 +206,11 @@ const StoreAdminLayout = () => {
       }
       await adminApi.updateProfile(payload)
       saveStoreData(next)
+      return true
     } catch (err) {
       setStore(prev)
       window.alert(err?.message || 'Failed to update profile')
+      return false
     }
   }
 
@@ -207,6 +219,7 @@ const StoreAdminLayout = () => {
       const payload = {
         customerId: invoice.customerId || undefined,
         customerName: invoice.customerName,
+        customerPhone: invoice.customerPhone,
         items: invoice.items.map((it) => ({ medicineId: it.id, qty: it.qty, price: it.price })),
         discount: invoice.discount || 0,
         gst: invoice.gst || 0,
@@ -239,8 +252,38 @@ const StoreAdminLayout = () => {
       delete payload.id
       await adminApi.createMedicine(payload)
       await refreshBundle()
+      return true
     } catch (err) {
       window.alert(err?.message || 'Failed to add medicine')
+      return false
+    }
+  }
+
+  const handleUploadMedicineImage = async (file) => {
+    const result = await adminApi.uploadMedicineImage(file)
+    if (!result.data?.url) throw new Error('Image upload did not return a URL.')
+    return result.data.url
+  }
+
+  const handleUpdateMedicine = async (id, med) => {
+    try {
+      const payload = { ...med }
+      delete payload.id
+      await adminApi.updateMedicine(id, payload)
+      await refreshBundle()
+      return true
+    } catch (err) {
+      window.alert(err?.message || 'Failed to update medicine')
+      return false
+    }
+  }
+
+  const handleDeleteMedicine = async (id) => {
+    try {
+      await adminApi.deleteMedicine(id)
+      await refreshBundle()
+    } catch (err) {
+      window.alert(err?.message || 'Failed to delete medicine')
     }
   }
 
@@ -270,6 +313,29 @@ const StoreAdminLayout = () => {
       return null
     }
   }
+
+  const refreshEnquiries = async () => {
+    const res = await adminApi.getEnquiries()
+    setEnquiries(res.data || [])
+  }
+
+  const handleUpdateEnquiry = async (id, updates) => {
+    try {
+      await adminApi.updateEnquiry(id, updates)
+      await refreshEnquiries()
+    } catch (err) {
+      window.alert(err?.message || 'Failed to update enquiry')
+    }
+  }
+
+  const handleDeleteEnquiry = async (id) => {
+    try {
+      await adminApi.deleteEnquiry(id)
+      await refreshEnquiries()
+    } catch (err) {
+      window.alert(err?.message || 'Failed to delete enquiry')
+    }
+  }
   const markAllRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
   }
@@ -278,7 +344,7 @@ const StoreAdminLayout = () => {
     if (searchParams.get('renew') === '1') {
       setPlanGate({ open: true, message: 'Your subscription has expired. Please choose a plan to continue.' })
       adminApi.mySubscription().then((r)=>setSubscriptionInfo(r.subscription||null)).catch(()=>{})
-      adminApi.publicPlans().then((r)=>setPlans((r.data||[]).filter(x=>x.isActive!==false).sort((x,y)=>Number(x.sortOrder??0)-Number(y.sortOrder??0)).slice(0,3))).catch(()=>{})
+      adminApi.publicPlans().then((r)=>setPlans((r.data||[]).filter(x=>x.isActive!==false).sort((x,y)=>Number(x.sortOrder??0)-Number(y.sortOrder??0)))).catch(()=>{})
     }
   }, [searchParams])
 
@@ -317,6 +383,7 @@ const StoreAdminLayout = () => {
             medicines={medicines}
             customers={customers}
             store={store}
+            onAddCustomer={handleAddCustomer}
             onCreateInvoice={handleCreateInvoice}
           />
         )
@@ -325,7 +392,10 @@ const StoreAdminLayout = () => {
           <MedicinesStock
             medicines={medicines}
             onAddMedicine={handleAddMedicine}
+            onUpdateMedicine={handleUpdateMedicine}
+            onDeleteMedicine={handleDeleteMedicine}
             onAdjustStock={handleAdjustStock}
+            onUploadMedicineImage={handleUploadMedicineImage}
           />
         )
       case 'customers':
@@ -334,6 +404,14 @@ const StoreAdminLayout = () => {
             customers={customers}
             invoices={invoices}
             onAddCustomer={handleAddCustomer}
+          />
+        )
+      case 'enquiries':
+        return (
+          <Enquiries
+            enquiries={enquiries}
+            onUpdateEnquiry={handleUpdateEnquiry}
+            onDeleteEnquiry={handleDeleteEnquiry}
           />
         )
         case 'reports':
@@ -428,9 +506,13 @@ const StoreAdminLayout = () => {
             onClick={() => handleNav('profile')}
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e3f5ec] text-sm font-extrabold text-[#0b7a48]">
-              {store.ownerInitials}
-            </span>
+            {store.avatar ? (
+              <img src={store.avatar} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e3f5ec] text-sm font-extrabold text-[#0b7a48]">
+                {store.ownerInitials}
+              </span>
+            )}
             <div className="min-w-0">
               <p className="truncate text-xs font-extrabold text-[#0f1f2e]">
                 {store.owner.split(' ')[0]}
@@ -679,9 +761,11 @@ const StoreAdminLayout = () => {
                   setShowProfileMenu((prev) => !prev)
                   setShowNotif(false)
                 }}
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-gradient-to-br from-[#0e8e55] to-[#07633b] text-xs font-extrabold text-white shadow-xs transition hover:scale-105"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#0e8e55] to-[#07633b] text-xs font-extrabold text-white shadow-xs transition hover:scale-105"
               >
-                {store.ownerInitials}
+                {store.avatar ? (
+                  <img src={store.avatar} alt="" className="h-full w-full object-cover" />
+                ) : store.ownerInitials}
               </button>
 
               {showProfileMenu && (

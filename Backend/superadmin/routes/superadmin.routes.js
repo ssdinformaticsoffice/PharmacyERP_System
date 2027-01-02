@@ -1,4 +1,5 @@
 ﻿import express from "express";
+import { uploadSuperAdminProfileImage } from "../../controller/imageUpload.controller.js";
 import {
   createSuperAdmin,
   superAdminLogin,
@@ -31,6 +32,7 @@ const router = express.Router();
 router.post("/auth/create", createSuperAdmin);
 router.post("/auth/login", superAdminLogin);
 router.get("/auth/profile", protectSuperAdmin, getSuperAdminProfile);
+router.post("/auth/profile/avatar", protectSuperAdmin, express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb" }), uploadSuperAdminProfileImage);
 router.patch("/auth/profile", protectSuperAdmin, updateSuperAdminProfile);
 router.post("/auth/change-password", protectSuperAdmin, changeSuperAdminPassword);
 router.patch("/auth/change-password", protectSuperAdmin, changeSuperAdminPassword);

@@ -2,6 +2,7 @@ import { INITIAL_MEDICINES, INITIAL_STORE } from '../StoreAdmin/data/mockData'
 
 const STORE_KEY = (subdomain) => `pharmora_store_${subdomain}`
 const MEDS_KEY = (subdomain) => `pharmora_medicines_${subdomain}`
+const ENQUIRIES_KEY = (subdomain) => `pharmora_enquiries_${subdomain}`
 
 export function saveStoreData(store) {
   try {
@@ -17,7 +18,15 @@ export function loadStoreData(subdomain) {
   const cleanSub = (subdomain || INITIAL_STORE.subdomain).toLowerCase()
   try {
     const raw = localStorage.getItem(STORE_KEY(cleanSub))
-    if (raw) return { ...INITIAL_STORE, ...JSON.parse(raw) }
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      return {
+        ...INITIAL_STORE,
+        ...parsed,
+        name: parsed.websiteName || parsed.name || INITIAL_STORE.name,
+        logo: parsed.logo || '',
+      }
+    }
   } catch {
     // Ignore parse errors
   }
@@ -50,6 +59,42 @@ export function loadMedicinesData(subdomain) {
     // Ignore parse errors
   }
   return INITIAL_MEDICINES
+}
+
+export function saveEnquiriesData(subdomain, enquiries) {
+  try {
+    if (subdomain && Array.isArray(enquiries)) {
+      localStorage.setItem(ENQUIRIES_KEY(subdomain.toLowerCase()), JSON.stringify(enquiries))
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadEnquiriesData(subdomain) {
+  const cleanSub = (subdomain || INITIAL_STORE.subdomain).toLowerCase()
+  try {
+    const raw = localStorage.getItem(ENQUIRIES_KEY(cleanSub))
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return []
+}
+
+export function saveEnquiryData(subdomain, enquiry) {
+  const list = loadEnquiriesData(subdomain)
+  const entry = {
+    id: `ENQ-${Date.now()}`,
+    status: 'new',
+    createdAt: new Date().toISOString(),
+    ...enquiry,
+  }
+  saveEnquiriesData(subdomain, [entry, ...list])
+  return entry
 }
 
 export function extractCityArea(address) {

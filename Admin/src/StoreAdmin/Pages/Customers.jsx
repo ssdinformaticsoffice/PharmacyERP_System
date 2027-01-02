@@ -13,9 +13,9 @@ const Customers = ({ customers, invoices, onAddCustomer }) => {
     if (!q) return customers
     return customers.filter(
       (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.phone.includes(q) ||
-        c.address.toLowerCase().includes(q)
+        (c.name || '').toLowerCase().includes(q) ||
+        String(c.phone || '').includes(q) ||
+        (c.address || '').toLowerCase().includes(q)
     )
   }, [customers, search])
 
@@ -67,6 +67,12 @@ const Customers = ({ customers, invoices, onAddCustomer }) => {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Directory List */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs xl:col-span-6">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-extrabold text-[#0f1f2e]">Customer List</h3>
+            <span className="rounded-full bg-[#edf9f3] px-2.5 py-0.5 text-xs font-bold text-[#0b7a48]">
+              {filtered.length} customers
+            </span>
+          </div>
           <div className="relative mb-3.5">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -94,22 +100,23 @@ const Customers = ({ customers, invoices, onAddCustomer }) => {
                 >
                   <div className="flex items-center gap-3">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e3f5ec] text-sm font-extrabold text-[#0b7a48]">
-                      {cust.name
-                        .split(' ')
-                        .map((w) => w[0])
-                        .join('')
-                        .slice(0, 2)}
-                    </span>
-                    <div>
-                      <p className="text-sm font-bold text-[#0f1f2e]">{cust.name}</p>
-                      <p className="text-xs text-[#64748b]">{cust.phone} • {cust.visits} visits</p>
+                       {(cust.name || 'C')
+                         .split(' ')
+                         .filter(Boolean)
+                         .map((w) => w[0])
+                         .join('')
+                         .slice(0, 2)}
+                     </span>
+                     <div>
+                       <p className="text-sm font-bold text-[#0f1f2e]">{cust.name}</p>
+                       <p className="text-xs text-[#64748b]">{cust.phone} • {cust.visits || 0} visits</p>
                     </div>
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-extrabold text-[#0f1f2e]">
                       {formatINR(cust.totalSpent)}
                     </p>
-                    {cust.pendingDue > 0 ? (
+                    {(cust.pendingDue || 0) > 0 ? (
                       <span className="text-[11px] font-bold text-amber-700">
                         Due {formatINR(cust.pendingDue)}
                       </span>
@@ -120,6 +127,11 @@ const Customers = ({ customers, invoices, onAddCustomer }) => {
                 </button>
               )
             })}
+            {filtered.length === 0 && (
+              <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-[#64748b]">
+                No customers yet. Add one here or from the Billing page.
+              </div>
+            )}
           </div>
         </div>
 

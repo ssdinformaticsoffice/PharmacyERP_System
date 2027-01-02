@@ -4,15 +4,15 @@ import { EditIcon, ShieldIcon, KeyIcon } from './Icons';
 import { getInitials } from './mockData';
 import { superAdminApi, normalizeProfile } from '../services/api';
 
-export default function Profile({ authUser, onToast }) {
+export default function Profile({ authUser, onToast, onProfileUpdate }) {
   const fileInputRef = useRef(null);
 
   const [profile, setProfile] = useState({
     fullName: authUser?.name || 'Dr. Aarav Mehta',
     email: authUser?.email || 'admin@pharmasmart.io',
-    mobile: '+1 (415) 555-0192',
-    gender: 'Male',
-    avatar: '',
+    mobile: authUser?.mobile || authUser?.phone || '',
+    gender: authUser?.gender || 'Male',
+    avatar: authUser?.avatar || '',
     adminId: 'ADM-0001',
     role: authUser?.role || 'Super Admin',
     status: 'Active',
@@ -27,6 +27,9 @@ export default function Profile({ authUser, onToast }) {
     gender: profile.gender,
     avatar: profile.avatar,
   });
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
 
   const [passwords, setPasswords] = useState({
@@ -37,6 +40,8 @@ export default function Profile({ authUser, onToast }) {
   const [passwordError, setPasswordError] = useState('');
 
   const handleStartEdit = () => {
+    setAvatarFile(null);
+    setAvatarPreview('');
     setForm({
       fullName: profile.fullName,
       email: profile.email,
@@ -49,6 +54,8 @@ export default function Profile({ authUser, onToast }) {
   };
 
   const handleCancelEdit = () => {
+    setAvatarFile(null);
+    setAvatarPreview('');
     setForm({
       fullName: profile.fullName,
       email: profile.email,
@@ -63,15 +70,23 @@ export default function Profile({ authUser, onToast }) {
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setProfileError('Please select a valid image file.');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setProfileError('Choose a JPG, PNG, or WebP image.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProfileError('Image must be 5 MB or smaller.');
+      e.target.value = '';
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setForm((prev) => ({ ...prev, avatar: reader.result }));
+      setAvatarFile(file);
+      setAvatarPreview(String(reader.result || ''));
       setProfileError('');
     };
+    reader.onerror = () => setProfileError('Could not read the selected image.');
     reader.readAsDataURL(file);
   };
 
@@ -91,18 +106,35 @@ export default function Profile({ authUser, onToast }) {
     }
 
     try {
+      setIsSavingProfile(true);
+      let avatar = form.avatar;
+      if (avatarFile) {
+        const uploaded = await superAdminApi.uploadProfileAvatar(avatarFile);
+        avatar = uploaded.data?.url;
+        if (!avatar) throw new Error('Image upload did not return a URL.');
+        setForm((prev) => ({ ...prev, avatar }));
+        setAvatarFile(null);
+        setAvatarPreview('');
+      }
       const data = await superAdminApi.updateProfile({
         fullName: form.fullName.trim(),
         email: form.email.trim(),
         mobile: form.mobile.trim(),
         gender: form.gender,
-        avatar: form.avatar,
+        avatar,
       });
-      setProfile((prev) => ({ ...prev, ...normalizeProfile(data.profile || data.superAdmin) }));
+      const updatedProfile = normalizeProfile(data.profile || data.superAdmin);
+      setProfile((prev) => ({ ...prev, ...updatedProfile }));
+      onProfileUpdate?.(updatedProfile);
+      setForm((prev) => ({ ...prev, avatar }));
+      setAvatarFile(null);
+      setAvatarPreview('');
       setIsEditing(false);
       onToast('Profile updated successfully');
     } catch (err) {
       setProfileError(err.message || 'Could not update profile.');
+    } finally {
+      setIsSavingProfile(false);
     }
   };
 
@@ -155,7 +187,7 @@ export default function Profile({ authUser, onToast }) {
     setPasswordError('');
   };
 
-  const displayedAvatar = isEditing ? form.avatar : profile.avatar;
+  const displayedAvatar = isEditing ? (avatarPreview || form.avatar) : profile.avatar;
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -214,7 +246,7 @@ export default function Profile({ authUser, onToast }) {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={handleImageChange}
                   className="hidden"
                 />
@@ -225,10 +257,14 @@ export default function Profile({ authUser, onToast }) {
                 >
                   Change Photo
                 </button>
-                {form.avatar && (
+                {(avatarPreview || form.avatar) && (
                   <button
                     type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, avatar: '' }))}
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, avatar: '' }));
+                      setAvatarFile(null);
+                      setAvatarPreview('');
+                    }}
                     className="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
                   >
                     Remove
@@ -346,9 +382,10 @@ export default function Profile({ authUser, onToast }) {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow-xs cursor-pointer"
+                disabled={isSavingProfile}
+                className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow-xs cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Save Changes
+                {isSavingProfile ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           )}

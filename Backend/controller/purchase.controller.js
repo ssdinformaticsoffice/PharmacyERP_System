@@ -1,15 +1,24 @@
 ﻿import Purchase from "../modules/purchase.model.js";
 import Supplier from "../modules/supplier.model.js";
 import Medicine from "../modules/medicine.model.js";
-import { createCrudController } from "../utils/crudFactory.js";
 
-const base = createCrudController(Purchase, {
-  defaultSort: { date: -1 },
-  populate: ["supplierId"],
-});
+export const getPurchases = async (req, res) => {
+  const purchases = await Purchase.find({ pharmacyId: req.pharmacyId })
+    .sort({ date: -1 })
+    .populate(["supplierId"]);
+  return res.status(200).json({ success: true, count: purchases.length, data: purchases });
+};
 
-export const getPurchases = base.getAll;
-export const getPurchase = base.getOne;
+export const getPurchase = async (req, res) => {
+  const purchase = await Purchase.findOne({
+    _id: req.params.id,
+    pharmacyId: req.pharmacyId,
+  }).populate(["supplierId"]);
+  if (!purchase) {
+    return res.status(404).json({ success: false, message: "Record not found" });
+  }
+  return res.status(200).json({ success: true, data: purchase });
+};
 
 export const createPurchase = async (req, res) => {
   const { supplierId, invoiceNumber, date, items = [], gst = 0, discount = 0, paymentStatus, notes } = req.body;

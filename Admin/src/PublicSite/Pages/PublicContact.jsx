@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
+import { adminApi } from '../../StoreAdmin/services/api'
 import {
   CheckCircle2,
   ChevronDown,
@@ -36,11 +37,22 @@ const PublicContact = () => {
   const { store, locationLabel, waHref, cleanPhone } = useOutletContext()
   const [form, setForm] = useState({ name: '', phone: '', email: '', question: '' })
   const [sent, setSent] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
   const [openFaq, setOpenFaq] = useState(0)
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    setSent(true)
+    setSubmitting(true)
+    setError('')
+    try {
+      await adminApi.submitPublicEnquiry({ ...form, subdomain: store.subdomain })
+      setSent(true)
+    } catch (err) {
+      setError(err.message || 'Could not send your enquiry. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -132,12 +144,14 @@ const PublicContact = () => {
                   placeholder="Your question (e.g., about a medicine, availability, or a service)"
                   className="w-full resize-none rounded-xl border border-[#dcd4c8] bg-[#fdfcfa] p-3.5 text-sm outline-none focus:border-[#0e4741]"
                 />
+                {error && <p role="alert" className="text-sm font-medium text-red-600">{error}</p>}
                 <button
                   type="submit"
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#0e4741] py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#145e56]"
+                  disabled={submitting}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#0e4741] py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#145e56] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Send className="h-4 w-4" />
-                  <span>Send enquiry</span>
+                  <span>{submitting ? 'Sending...' : 'Send enquiry'}</span>
                 </button>
               </form>
             )}

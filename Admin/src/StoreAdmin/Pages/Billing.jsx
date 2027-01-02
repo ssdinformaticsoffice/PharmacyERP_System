@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   CheckCircle2,
   Minus,
@@ -14,10 +14,12 @@ import { formatINR } from '../data/mockData'
 
 const PAYMENT_MODES = ['UPI', 'Cash', 'Card', 'Credit']
 
-const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
+const Billing = ({ medicines, customers, store, onAddCustomer, onCreateInvoice }) => {
   const [search, setSearch] = useState('')
-  const [selectedCustomerId, setSelectedCustomerId] = useState(customers[0]?.id || '')
-  const [walkInName, setWalkInName] = useState('')
+  const [selectedCustomerId, setSelectedCustomerId] = useState(customers[0]?.id || 'new')
+  const [customerName, setCustomerName] = useState(customers[0]?.name || '')
+  const [customerPhone, setCustomerPhone] = useState(customers[0]?.phone || '')
+  const [addingCustomer, setAddingCustomer] = useState(false)
   const [cart, setCart] = useState([])
   const [discountPercent, setDiscountPercent] = useState(0)
   const [includeGst, setIncludeGst] = useState(true)
@@ -25,9 +27,34 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
   const [receipt, setReceipt] = useState(null)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (!selectedCustomerId && customers[0]?.id) setSelectedCustomerId(customers[0].id)
-  }, [customers, selectedCustomerId])
+  const handleSelectCustomer = (id) => {
+    setSelectedCustomerId(id)
+    if (id === 'new') {
+      setCustomerName('')
+      setCustomerPhone('')
+      return
+    }
+    const found = customers.find((c) => c.id === id)
+    setCustomerName(found?.name || '')
+    setCustomerPhone(found?.phone || '')
+  }
+
+  const handleAddBillCustomer = async () => {
+    if (!customerName.trim() || !customerPhone.trim() || addingCustomer) return
+    setAddingCustomer(true)
+    try {
+      const created = await onAddCustomer?.({
+        name: customerName.trim(),
+        phone: customerPhone.trim(),
+      })
+      if (created?.id) {
+        setSelectedCustomerId(created.id)
+        window.alert(`Customer "${created.name || customerName.trim()}" added to customer list.`)
+      }
+    } finally {
+      setAddingCustomer(false)
+    }
+  }
 
   const filteredMedicines = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -79,16 +106,29 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
 
   const handleGenerateBill = async () => {
     if (cart.length === 0 || saving) return
-    const customer = customers.find((c) => c.id === selectedCustomerId)
-    const customerName = selectedCustomerId === 'walkin' ? walkInName.trim() || 'Walk-in Customer' : customer?.name || 'Walk-in Customer'
+    let billCustomerId = selectedCustomerId === 'new' ? null : selectedCustomerId
+    let billCustomerName = customerName.trim() || 'Walk-in Customer'
+    let billCustomerPhone = customerPhone.trim()
+
+    if (!billCustomerId && customerName.trim() && customerPhone.trim()) {
+      const created = await onAddCustomer?.({
+        name: customerName.trim(),
+        phone: customerPhone.trim(),
+      })
+      if (created?.id) {
+        billCustomerId = created.id
+        billCustomerName = created.name || billCustomerName
+      }
+    }
 
     const now = new Date()
     const newInvoice = {
       id: `${store.invoicePrefix || 'INV-'}${Math.floor(1043 + Math.random() * 900)}`,
       date: now.toISOString().slice(0, 10),
       time: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-      customerId: selectedCustomerId === 'walkin' ? null : selectedCustomerId,
-      customerName,
+      customerId: billCustomerId,
+      customerName: billCustomerName,
+      customerPhone: billCustomerPhone,
       paymentMode,
       status: paymentMode === 'Credit' ? 'Pending' : 'Paid',
       items: cart.map((item) => ({ id: item.id, name: item.name, qty: item.qty, price: item.mrp })),
@@ -195,32 +235,65 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
           </span>
         </div>
 
-        {/* Customer Selector */}
-        <div className="mb-3 space-y-2">
-          <label className="flex items-center gap-1.5 text-xs font-semibold text-[#334155]">
-            <UserPlus className="h-3.5 w-3.5 text-[#0b7a48]" />
-            <span>Customer</span>
-          </label>
+        {/* Customer Selector & Add Customer */}
+        <div className="mb-3 space-y-2.5 rounded-xl border border-slate-200/80 bg-[#fbfdfc] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-[#334155]">
+              <UserPlus className="h-3.5 w-3.5 text-[#0b7a48]" />
+              <span>Customer</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => handleSelectCustomer('new')}
+              className="cursor-pointer text-[11px] font-bold text-[#0b7a48] hover:underline"
+            >
+              + Add New Customer
+            </button>
+          </div>
           <select
             value={selectedCustomerId}
-            onChange={(e) => setSelectedCustomerId(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-[#f9fbfa] px-3 py-2 text-sm font-medium text-[#0f1f2e] outline-none focus:border-[#0c854e]"
+            onChange={(e) => handleSelectCustomer(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-[#0f1f2e] outline-none focus:border-[#0c854e]"
           >
             {customers.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.phone})
               </option>
             ))}
-            <option value="walkin">+ Walk-in Customer</option>
+            <option value="new">+ New / Walk-in Customer</option>
           </select>
-          {selectedCustomerId === 'walkin' && (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               type="text"
-              value={walkInName}
-              onChange={(e) => setWalkInName(e.target.value)}
-              placeholder="Enter customer name"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#0c854e]"
+              value={customerName}
+              onChange={(e) => {
+                if (selectedCustomerId !== 'new') setSelectedCustomerId('new')
+                setCustomerName(e.target.value)
+              }}
+              placeholder="Customer name"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#0c854e]"
             />
+            <input
+              type="tel"
+              value={customerPhone}
+              onChange={(e) => {
+                if (selectedCustomerId !== 'new') setSelectedCustomerId('new')
+                setCustomerPhone(e.target.value)
+              }}
+              placeholder="Mobile number"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#0c854e]"
+            />
+          </div>
+          {selectedCustomerId === 'new' && (
+            <button
+              type="button"
+              disabled={!customerName.trim() || !customerPhone.trim() || addingCustomer}
+              onClick={handleAddBillCustomer}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#9ed6bc] bg-[#edf9f3] px-3 py-1.5 text-xs font-bold text-[#0b7a48] transition hover:bg-[#dff3e9] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>{addingCustomer ? 'Saving Customer...' : 'Add Customer to List'}</span>
+            </button>
           )}
         </div>
 
@@ -378,7 +451,7 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
                 <p className="text-[#64748b]">DL: {store.drugLicense} • GST: {store.gstNumber}</p>
               </div>
               <div className="my-2 flex justify-between text-[#4b5d6b]">
-                <span>Customer: <strong className="text-[#0f1f2e]">{receipt.customerName}</strong></span>
+                <span>Customer: <strong className="text-[#0f1f2e]">{receipt.customerName}</strong>{receipt.customerPhone ? ` (${receipt.customerPhone})` : ''}</span>
                 <span>{receipt.date}</span>
               </div>
               <div className="my-2 space-y-1 border-y border-slate-200 py-2">

@@ -30,6 +30,7 @@ const saleSchema = new mongoose.Schema(
       ref: "Customer",
     },
     customerName: { type: String, default: "Walk-in Customer" },
+    customerPhone: { type: String, default: "", trim: true },
     invoiceNumber: { type: String, required: true, trim: true },
     date: { type: Date, default: Date.now },
     items: { type: [saleItemSchema], required: true },

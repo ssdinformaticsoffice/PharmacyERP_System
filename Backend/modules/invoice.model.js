@@ -20,6 +20,7 @@ const invoiceSchema = new mongoose.Schema(
       ref: "Customer",
     },
     customerName: { type: String, default: "Walk-in Customer" },
+    customerPhone: { type: String, default: "", trim: true },
     items: [
       {
         name: String,

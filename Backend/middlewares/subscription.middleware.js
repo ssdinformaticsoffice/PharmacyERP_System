@@ -14,11 +14,13 @@ export const getPlanDetails = async (planKey) => {
   const dbPlan = await Plan.findOne({ key, isActive: true }).lean();
   if (dbPlan) {
     const amount = Number(dbPlan.monthlyPrice ?? dbPlan.amount ?? 0);
-    const days = Number(dbPlan.durationDays || (key === "yearly" ? 365 : key === "free_trial" ? 14 : 30));
+    const planType = dbPlan.planType || (["free_trial", "monthly", "yearly"].includes(key) ? key : "monthly");
+    const days = Number(dbPlan.durationDays || (planType === "yearly" ? 365 : planType === "free_trial" ? 14 : 30));
     const startDate = new Date();
     const endDate = new Date(startDate.getTime() + days * 24 * 60 * 60 * 1000);
-    return { amount, startDate, endDate, days, key: dbPlan.key, name: dbPlan.name };
+    return { amount, startDate, endDate, days, key: dbPlan.key, planType, name: dbPlan.name };
   }
+  if (await Plan.exists({})) return null;
   const details = FALLBACK_PLANS[key];
   if (!details) return null;
   const startDate = new Date();

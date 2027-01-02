@@ -53,6 +53,7 @@ export const protectAdmin = async (req, res, next) => {
       name: admin.name,
       email: admin.email,
       role: admin.role,
+      avatar: admin.avatar || "",
     };
     req.pharmacyId = admin.pharmacyId;
     req.pharmacy = pharmacy;

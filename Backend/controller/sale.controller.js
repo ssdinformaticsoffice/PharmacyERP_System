@@ -3,14 +3,22 @@ import Invoice from "../modules/invoice.model.js";
 import Medicine from "../modules/medicine.model.js";
 import Customer from "../modules/customer.model.js";
 import Pharmacy from "../modules/pharmacy.model.js";
-import { createCrudController } from "../utils/crudFactory.js";
 
-const base = createCrudController(Sale, {
-  defaultSort: { date: -1 },
-});
+export const getSales = async (req, res) => {
+  const sales = await Sale.find({ pharmacyId: req.pharmacyId }).sort({ date: -1 });
+  return res.status(200).json({ success: true, count: sales.length, data: sales });
+};
 
-export const getSales = base.getAll;
-export const getSale = base.getOne;
+export const getSale = async (req, res) => {
+  const sale = await Sale.findOne({
+    _id: req.params.id,
+    pharmacyId: req.pharmacyId,
+  });
+  if (!sale) {
+    return res.status(404).json({ success: false, message: "Record not found" });
+  }
+  return res.status(200).json({ success: true, data: sale });
+};
 
 const generateInvoiceNumber = async (pharmacyId) => {
   const pharmacy = await Pharmacy.findById(pharmacyId);
@@ -103,6 +111,7 @@ export const createSale = async (req, res) => {
     pharmacyId,
     customerId: customer?._id,
     customerName: customer?.name || req.body.customerName || "Walk-in Customer",
+    customerPhone: customer?.phone || req.body.customerPhone || "",
     invoiceNumber,
     date: req.body.date || new Date(),
     items: computedItems,
@@ -138,6 +147,7 @@ export const createSale = async (req, res) => {
     date: sale.date,
     customerId: customer?._id,
     customerName: sale.customerName,
+    customerPhone: sale.customerPhone,
     items: computedItems,
     subtotal: sale.subtotal,
     gst: sale.gst,

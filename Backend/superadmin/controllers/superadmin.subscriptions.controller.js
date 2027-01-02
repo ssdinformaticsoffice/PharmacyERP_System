@@ -1,5 +1,6 @@
 ﻿import Subscription from "../../modules/subscription.model.js";
 import Pharmacy from "../../modules/pharmacy.model.js";
+import Plan from "../models/plan.model.js";
 import { logSuperAdminAction } from "../utils/audit.js";
 
 const escapeRegex = (v = "") => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -31,7 +32,7 @@ export const extendSubscription = async (req, res) => {
   if (!addDays || addDays <= 0) {
     return res.status(400).json({ success: false, message: "days must be a positive number" });
   }
-  if (plan && !["free_trial", "monthly", "yearly"].includes(plan)) {
+  if (plan && !(await Plan.exists({ key: plan }))) {
     return res.status(400).json({ success: false, message: "Invalid plan" });
   }
 

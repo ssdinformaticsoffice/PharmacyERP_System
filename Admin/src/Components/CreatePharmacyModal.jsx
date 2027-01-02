@@ -112,7 +112,6 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
         const list = (res?.data || [])
           .filter((p) => p?.isActive !== false)
           .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
-          .slice(0, 3)
         if (list.length) setPlans(list.map(formatPlan))
       })
       .catch(() => {})

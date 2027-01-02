@@ -144,10 +144,16 @@ export default function App() {
     addToast('Logged out successfully')
   }, [addToast])
 
+  const handleProfileUpdate = useCallback((profile) => {
+    setAuthUser(profile)
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(profile))
+  }, [])
+
   return (
     <BrowserRouter>
       <AppRoutes
         authUser={authUser}
+        onProfileUpdate={handleProfileUpdate}
         onLogin={handleLogin}
         onLogout={handleLogout}
         tenants={tenants}

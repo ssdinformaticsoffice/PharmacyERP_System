@@ -15,6 +15,7 @@ import NotFound from '../Pages/NotFound';
 
 export default function AppRoutes({
   authUser,
+  onProfileUpdate,
   onLogin,
   onLogout,
   tenants,
@@ -140,7 +141,7 @@ export default function AppRoutes({
         <Route path="settings" element={<Settings key={platformSettings ? 'loaded' : 'init'} platformSettings={platformSettings} onToast={onToast} />} />
         <Route
           path="profile"
-          element={<Profile authUser={authUser} onToast={onToast} />}
+          element={<Profile authUser={authUser} onToast={onToast} onProfileUpdate={onProfileUpdate} />}
         />
         <Route path="*" element={<NotFound />} />
       </Route>

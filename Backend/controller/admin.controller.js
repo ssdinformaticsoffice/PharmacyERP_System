@@ -35,6 +35,16 @@ const nextMonthKey = () => {
   return monthKey(d);
 };
 
+const formatPharmacyAddress = (pharmacy) => {
+  const address = String(pharmacy.address || "").trim();
+  const city = String(pharmacy.city || "").trim();
+  const state = String(pharmacy.state || "").trim();
+  const suffix = [city, state].filter(Boolean).join(", ");
+  if (!address) return suffix;
+  if (suffix && address.toLowerCase().endsWith(suffix.toLowerCase())) return address;
+  return [address, city, state].filter(Boolean).join(", ");
+};
+
 export const adminLogin = async (req, res) => {
   const { email, password } = req.body;
 
@@ -91,7 +101,7 @@ export const adminLogin = async (req, res) => {
       requiresPlanSelection: true,
       message: "Your subscription has expired. Please choose a plan to continue.",
       token,
-      admin: { id: admin._id, name: admin.name, email: admin.email, role: admin.role },
+      admin: { id: admin._id, name: admin.name, email: admin.email, role: admin.role, avatar: admin.avatar || "" },
       pharmacy: { id: pharmacy._id, name: pharmacy.name, subdomain: pharmacy.subdomain, status: pharmacy.status },
       subscription: subscription ? { plan: subscription.plan, status: subscription.status, endDate: subscription.endDate } : null,
     });
@@ -114,6 +124,7 @@ export const adminLogin = async (req, res) => {
       name: admin.name,
       email: admin.email,
       role: admin.role,
+      avatar: admin.avatar || "",
     },
     pharmacy: {
       id: pharmacy._id,
@@ -146,8 +157,13 @@ export const getAdminProfile = async (req, res) => {
 };
 
 export const updatePharmacyProfile = async (req, res) => {
+  const avatar = req.body.avatar === undefined ? undefined : String(req.body.avatar).trim();
+  if (avatar && !/^https:\/\/res\.cloudinary\.com\/[^/]+\//i.test(avatar)) {
+    return res.status(400).json({ success: false, message: "Profile image must be uploaded to Cloudinary" });
+  }
+
   const allowed = [
-    "name", "ownerName", "phone", "drugLicense", "gstNumber",
+    "name", "ownerName", "email", "phone", "drugLicense", "gstNumber",
     "city", "state", "address", "website",
   ];
   const updates = {};
@@ -164,10 +180,20 @@ export const updatePharmacyProfile = async (req, res) => {
     { returnDocument: 'after', runValidators: true }
   );
 
+  let admin = req.admin;
+  if (avatar !== undefined) {
+    admin = await Admin.findByIdAndUpdate(
+      req.admin.id,
+      { $set: { avatar } },
+      { returnDocument: "after", runValidators: true }
+    );
+  }
+
   return res.status(200).json({
     success: true,
     message: "Pharmacy profile updated",
     pharmacy,
+    admin: admin ? { id: admin._id, name: admin.name, email: admin.email, avatar: admin.avatar || "" } : null,
   });
 };
 
@@ -252,7 +278,7 @@ export const getDashboard = async (req, res) => {
       .limit(5)
       .select("name brand stock minStock rack batch")
       .lean(),
-    Medicine.find({ pharmacyId, expiry: { $gte: "0000-00", $lte: nextMonth } })
+    Medicine.find({ pharmacyId, expiry: { $gte: "0000-00", $lte: `${nextMonth}-31` } })
       .sort({ expiry: 1, name: 1 })
       .limit(5)
       .select("name brand expiry batch stock")
@@ -380,7 +406,8 @@ export const getDashboardBundle = async (req, res) => {
   const purchaseMap = new Map(purchaseTrendAgg.map((r) => [`${r._id.y}-${String(r._id.m).padStart(2, "0")}`, r.purchases]));
   const lowStockItems = medicines.filter((m) => (m.stock || 0) <= (m.minStock ?? 10));
   const outOfStockCount = medicines.filter((m) => (m.stock || 0) === 0).length;
-  const expiringSoon = medicines.filter((m) => m.expiry && m.expiry <= nextMonth).sort((a, b) => (a.expiry || "").localeCompare(b.expiry || "")).slice(0, 5);
+  const expiryCutoff = `${nextMonth}-31`;
+  const expiringSoon = medicines.filter((m) => m.expiry && m.expiry <= expiryCutoff).sort((a, b) => (a.expiry || "").localeCompare(b.expiry || "")).slice(0, 5);
   const mapInvoice = (inv) => ({ ...inv, id: inv.invoiceNumber || String(inv._id), status: inv.status || inv.paymentStatus });
   const mapMedicine = (m) => ({ ...m, id: String(m._id) });
   const mapCustomer = (c) => ({ ...c, id: String(c._id), lastVisit: c.lastVisit ? new Date(c.lastVisit).toISOString().slice(0, 10) : (c.createdAt ? new Date(c.createdAt).toISOString().slice(0, 10) : "") });
@@ -393,6 +420,7 @@ export const getDashboardBundle = async (req, res) => {
     ownerName: pharmacy.ownerName,
     initials: (pharmacy.name || "P").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase(),
     ownerInitials: (pharmacy.ownerName || "A").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase(),
+    avatar: req.admin.avatar || "",
     role: "Store Admin",
     plan: subscriptionState?.subscription?.plan || "free_trial",
     trialDaysLeft: subscriptionState?.subscription ? Math.max(0, Math.ceil((new Date(subscriptionState.subscription.endDate) - now) / (24 * 60 * 60 * 1000))) : 0,
@@ -402,12 +430,14 @@ export const getDashboardBundle = async (req, res) => {
     phone: pharmacy.phone,
     drugLicense: pharmacy.drugLicense || "",
     gstNumber: pharmacy.gstNumber || "",
-    address: [pharmacy.address, pharmacy.city, pharmacy.state].filter(Boolean).join(", "),
+    address: formatPharmacyAddress(pharmacy),
     whatsapp: pharmacy.website?.whatsapp || pharmacy.phone || "",
     shopMode: pharmacy.website?.shopMode || "stock_only",
     invoicePrefix: pharmacy.website?.invoicePrefix || "INV-",
     gstRate: pharmacy.website?.gstRate ?? 12,
     tagline: pharmacy.website?.tagline || "",
+    websiteName: pharmacy.website?.name || pharmacy.name,
+    logo: pharmacy.website?.logo || "",
   };
 
   return res.status(200).json({

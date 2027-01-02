@@ -34,6 +34,8 @@ const pharmacySchema = new mongoose.Schema(
     address: { type: String, default: "", trim: true },
 
     website: {
+      name: { type: String, default: "", trim: true },
+      logo: { type: String, default: "" },
       tagline: { type: String, default: "" },
       whatsapp: { type: String, default: "" },
       shopMode: {

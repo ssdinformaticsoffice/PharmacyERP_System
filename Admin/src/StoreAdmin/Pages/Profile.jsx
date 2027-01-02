@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { CheckCircle2, Lock, Mail, Phone, Shield, User } from 'lucide-react'
+import { CheckCircle2, ImagePlus, Lock, Mail, Phone, Shield, User } from 'lucide-react'
+import { adminApi } from '../services/api'
 
 const Profile = ({ store, onUpdateStore }) => {
   const [form, setForm] = useState({
@@ -7,21 +8,69 @@ const Profile = ({ store, onUpdateStore }) => {
     email: store.email,
     phone: store.phone,
     role: store.role,
+    avatar: store.avatar || '',
   })
+  const [avatarFile, setAvatarFile] = useState(null)
+  const [avatarPreview, setAvatarPreview] = useState('')
   const [saved, setSaved] = useState(false)
   const [pwSaved, setPwSaved] = useState(false)
+  const [profileError, setProfileError] = useState('')
 
-  const handleSave = (e) => {
-    e.preventDefault()
-    onUpdateStore?.({
-      owner: form.owner,
-      email: form.email,
-      phone: form.phone,
-      ownerInitials: form.owner.trim()[0]?.toUpperCase() || 'S',
-    })
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2500)
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setProfileError('Choose a JPG, PNG, or WebP image.')
+      e.target.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProfileError('Image must be 5 MB or smaller.')
+      e.target.value = ''
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setAvatarFile(file)
+      setAvatarPreview(String(reader.result || ''))
+      setProfileError('')
+    }
+    reader.onerror = () => setProfileError('Could not read the selected image.')
+    reader.readAsDataURL(file)
   }
+
+  const handleSave = async (e) => {
+    e.preventDefault()
+    setProfileError('')
+    try {
+      let avatar = form.avatar
+      if (avatarFile) {
+        const uploaded = await adminApi.uploadProfileAvatar(avatarFile)
+        avatar = uploaded.data?.url
+        if (!avatar) throw new Error('Image upload did not return a URL.')
+        setForm((previous) => ({ ...previous, avatar }))
+        setAvatarFile(null)
+        setAvatarPreview('')
+      }
+      const updated = await onUpdateStore?.({
+        owner: form.owner,
+        email: form.email,
+        phone: form.phone,
+        avatar,
+        ownerInitials: form.owner.trim()[0]?.toUpperCase() || 'S',
+      })
+      if (updated === false) return
+      setForm((previous) => ({ ...previous, avatar }))
+      setAvatarFile(null)
+      setAvatarPreview('')
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2500)
+    } catch (error) {
+      setProfileError(error.message || 'Could not update profile.')
+    }
+  }
+
+  const displayedAvatar = avatarPreview || form.avatar
 
   const handlePassword = (e) => {
     e.preventDefault()
@@ -34,8 +83,14 @@ const Profile = ({ store, onUpdateStore }) => {
       {/* Banner Card */}
       <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#cdeadd] bg-gradient-to-r from-[#ebf8f1] to-white p-6 sm:flex-row sm:items-center">
         <div className="flex items-center gap-4">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0e8e55] to-[#07633b] text-2xl font-extrabold text-white shadow-md">
-            {store.ownerInitials}
+          <div className="relative">
+            {displayedAvatar ? (
+              <img src={displayedAvatar} alt={`${store.owner} profile`} className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+            ) : (
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0e8e55] to-[#07633b] text-2xl font-extrabold text-white shadow-md">
+                {store.ownerInitials}
+              </div>
+            )}
           </div>
           <div>
             <h2 className="text-xl font-extrabold text-[#0f1f2e]">{store.owner}</h2>
@@ -63,6 +118,41 @@ const Profile = ({ store, onUpdateStore }) => {
           <h3 className="border-b border-slate-100 pb-3 text-base font-bold text-[#0f1f2e]">
             Personal Information
           </h3>
+          <div>
+            <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[#334155]">
+              <ImagePlus className="h-3.5 w-3.5 text-[#0b7a48]" /> Profile Photo
+            </label>
+            <div className="flex items-center gap-3">
+              {displayedAvatar ? (
+                <img src={displayedAvatar} alt="Profile preview" className="h-14 w-14 rounded-full object-cover" />
+              ) : (
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#e3f5ec] text-lg font-bold text-[#0b7a48]">
+                  {store.ownerInitials}
+                </div>
+              )}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImageChange}
+                className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf9f3] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#0b7a48]"
+              />
+              {displayedAvatar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((previous) => ({ ...previous, avatar: '' }))
+                    setAvatarFile(null)
+                    setAvatarPreview('')
+                  }}
+                  className="cursor-pointer text-xs font-semibold text-red-600"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">JPG, PNG, or WebP; max 5 MB</p>
+            {profileError && <p role="alert" className="mt-2 text-sm text-red-600">{profileError}</p>}
+          </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">

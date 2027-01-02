@@ -3,6 +3,7 @@
 const planSchema = new mongoose.Schema(
   {
     key: { type: String, required: true, unique: true, trim: true, lowercase: true },
+    planType: { type: String, enum: ["free_trial", "monthly", "yearly"] },
     name: { type: String, required: true, trim: true },
     tagline: { type: String, default: "" },
     monthlyPrice: { type: Number, required: true, min: 0 },

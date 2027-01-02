@@ -8,7 +8,6 @@ import {
   Globe,
   Printer,
   QrCode,
-  Store,
 } from 'lucide-react'
 import { generateQrMatrix } from '../utils/qrGenerator'
 import { saveMedicinesData, saveStoreData } from '../../PublicSite/storeStorage'
@@ -22,6 +21,17 @@ const QR_COLORS = [
 const Website = ({ store, medicines, onUpdateStore }) => {
   const [copied, setCopied] = useState(false)
   const [qrColor, setQrColor] = useState(QR_COLORS[0].fg)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [websiteForm, setWebsiteForm] = useState(() => ({
+    websiteName: store.websiteName || store.name || '',
+    logo: store.logo || '',
+    tagline: store.tagline || '',
+    phone: store.phone || '',
+    address: store.address || '',
+    whatsapp: store.whatsapp || '',
+    shopMode: store.shopMode || 'stock_only',
+  }))
   const svgRef = useRef(null)
 
   const livePath = `/site/${store.subdomain}`
@@ -36,6 +46,27 @@ const Website = ({ store, medicines, onUpdateStore }) => {
     saveStoreData(store)
     saveMedicinesData(store.subdomain, medicines)
     window.open(livePath, '_blank', 'noopener,noreferrer')
+  }
+
+  const handleSaveWebsite = async (event) => {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setSaved(false)
+    try {
+      const success = await onUpdateStore?.({
+        ...websiteForm,
+        websiteName: websiteForm.websiteName.trim(),
+        logo: websiteForm.logo.trim(),
+        tagline: websiteForm.tagline.trim(),
+        phone: websiteForm.phone.trim(),
+        address: websiteForm.address.trim(),
+        whatsapp: websiteForm.whatsapp.trim(),
+      })
+      if (success) setSaved(true)
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleCopy = async () => {
@@ -114,7 +145,7 @@ const Website = ({ store, medicines, onUpdateStore }) => {
           <p className="text-xs font-semibold text-[#64748b]">Your website</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
             <span className="text-base font-extrabold text-[#0f1f2e] sm:text-lg">
-              {store.domain}
+              {store.websiteName || store.name} · {store.domain}
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-[#e3f5ec] px-2.5 py-0.5 text-[11px] font-bold text-[#0b7a48]">
               <CheckCircle2 className="h-3.5 w-3.5" /> Live
@@ -246,18 +277,6 @@ const Website = ({ store, medicines, onUpdateStore }) => {
             </div>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-[#334155]">
-              Store Tagline (shown on public website)
-            </label>
-            <input
-              type="text"
-              value={store.tagline}
-              onChange={(e) => onUpdateStore?.({ tagline: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
-            />
-          </div>
-
           <div className="rounded-2xl border border-slate-200/80 bg-[#f8fbf9] p-4">
             <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#0b7a48]">
               Setup Checklist
@@ -281,6 +300,103 @@ const Website = ({ store, medicines, onUpdateStore }) => {
           </div>
         </div>
       </div>
+
+      <form onSubmit={handleSaveWebsite} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+        <div className="mb-4">
+          <h3 className="text-base font-extrabold text-[#0f1f2e]">Manage website details</h3>
+          <p className="mt-1 text-xs text-[#64748b]">These details appear on your public pharmacy website.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="website-name" className="mb-1 block text-xs font-semibold text-[#334155]">Website name</label>
+            <input
+              id="website-name"
+              required
+              type="text"
+              maxLength={100}
+              value={websiteForm.websiteName}
+              onChange={(event) => setWebsiteForm({ ...websiteForm, websiteName: event.target.value })}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
+            />
+          </div>
+          <div>
+            <label htmlFor="website-logo" className="mb-1 block text-xs font-semibold text-[#334155]">Logo URL (optional)</label>
+            <input
+              id="website-logo"
+              type="url"
+              value={websiteForm.logo}
+              onChange={(event) => setWebsiteForm({ ...websiteForm, logo: event.target.value })}
+              placeholder="https://example.com/logo.png"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
+            />
+          </div>
+          <div>
+            <label htmlFor="website-phone" className="mb-1 block text-xs font-semibold text-[#334155]">Contact phone</label>
+            <input
+              id="website-phone"
+              required
+              type="tel"
+              value={websiteForm.phone}
+              onChange={(event) => setWebsiteForm({ ...websiteForm, phone: event.target.value })}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
+            />
+          </div>
+          <div>
+            <label htmlFor="website-whatsapp" className="mb-1 block text-xs font-semibold text-[#334155]">WhatsApp number</label>
+            <input
+              id="website-whatsapp"
+              type="tel"
+              value={websiteForm.whatsapp}
+              onChange={(event) => setWebsiteForm({ ...websiteForm, whatsapp: event.target.value })}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
+            />
+          </div>
+          <div>
+            <label htmlFor="website-tagline" className="mb-1 block text-xs font-semibold text-[#334155]">Website tagline</label>
+            <input
+              id="website-tagline"
+              type="text"
+              maxLength={160}
+              value={websiteForm.tagline}
+              onChange={(event) => setWebsiteForm({ ...websiteForm, tagline: event.target.value })}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
+            />
+          </div>
+          <div>
+            <label htmlFor="website-mode" className="mb-1 block text-xs font-semibold text-[#334155]">Website mode</label>
+            <select
+              id="website-mode"
+              value={websiteForm.shopMode}
+              onChange={(event) => setWebsiteForm({ ...websiteForm, shopMode: event.target.value })}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
+            >
+              <option value="stock_only">Browse stock and send enquiries</option>
+              <option value="online_orders">Online ordering</option>
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="website-address" className="mb-1 block text-xs font-semibold text-[#334155]">Store address</label>
+            <textarea
+              id="website-address"
+              required
+              rows={2}
+              value={websiteForm.address}
+              onChange={(event) => setWebsiteForm({ ...websiteForm, address: event.target.value })}
+              className="w-full resize-none rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#0c854e]"
+            />
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+          {saved && <span role="status" className="text-xs font-semibold text-[#0b7a48]">Website details saved.</span>}
+          <button
+            type="submit"
+            disabled={saving}
+            className="cursor-pointer rounded-full bg-[#0b7a48] px-6 py-2.5 text-sm font-bold text-white hover:bg-[#09643b] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? 'Saving...' : 'Save website details'}
+          </button>
+        </div>
+      </form>
 
     </div>
   )

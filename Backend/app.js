@@ -10,6 +10,7 @@ import customerRouter from "./routes/customer.routes.js";
 import supplierRouter from "./routes/supplier.routes.js";
 import purchaseRouter from "./routes/purchase.routes.js";
 import saleRouter from "./routes/sale.routes.js";
+import enquiryRouter from "./routes/enquiry.routes.js";
 import { notFound, errorHandler } from "./utils/error.js";
 
 const app = express();
@@ -41,6 +42,7 @@ app.use("/api/customers", customerRouter);
 app.use("/api/suppliers", supplierRouter);
 app.use("/api/purchases", purchaseRouter);
 app.use("/api/sales", saleRouter);
+app.use("/api/enquiries", enquiryRouter);
 
 app.use(notFound);
 app.use(errorHandler);

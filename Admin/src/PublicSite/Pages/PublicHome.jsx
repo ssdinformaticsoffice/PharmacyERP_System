@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
+import { adminApi } from '../../StoreAdmin/services/api'
 import {
   Activity,
   Award,
@@ -29,10 +30,6 @@ import {
 } from 'lucide-react'
 import StoreMapCard from '../StoreMapCard'
 import pharmacistHero from '../../assets/public-pharmacist-hero.jpg'
-import prodParacetamol from '../../assets/prod-paracetamol.jpg'
-import prodCoughSyrup from '../../assets/prod-cough-syrup.jpg'
-import prodOmeprazole from '../../assets/prod-omeprazole.jpg'
-import prodAzithromycin from '../../assets/prod-azithromycin.jpg'
 
 const CATEGORIES = [
   { label: 'Cold & cough', query: 'Cold & Cough', icon: Wind },
@@ -41,33 +38,6 @@ const CATEGORIES = [
   { label: 'Vitamins', query: 'Vitamins', icon: Pill },
   { label: 'First aid', query: 'Fever & Pain', icon: BriefcaseMedical },
   { label: 'Prescription medicines', query: 'Antibiotic', icon: FileText },
-]
-
-const POPULAR_PRODUCTS = [
-  {
-    name: "Paracetamol 650 mg Tablet (10's)",
-    desc: 'For fever and body pain',
-    image: prodParacetamol,
-    search: 'Paracetamol',
-  },
-  {
-    name: 'Cough Syrup (100 ml)',
-    desc: 'Relieves cough and throat irritation',
-    image: prodCoughSyrup,
-    search: 'Cough Syrup',
-  },
-  {
-    name: "Omeprazole 20 mg Capsule (10's)",
-    desc: 'For acidity and gastric discomfort',
-    image: prodOmeprazole,
-    search: 'Pantoprazole',
-  },
-  {
-    name: "Azithromycin 500 mg Tablet (3's)",
-    desc: 'Antibiotic (as prescribed by your doctor)',
-    image: prodAzithromycin,
-    search: 'Azithromycin',
-  },
 ]
 
 const HEALTH_SERVICES = [
@@ -80,10 +50,12 @@ const HEALTH_SERVICES = [
 
 const PublicHome = () => {
   const navigate = useNavigate()
-  const { store, locationLabel, basePath, waHref, cleanPhone } = useOutletContext()
+  const { store, medicines, locationLabel, basePath, waHref, cleanPhone } = useOutletContext()
   const [searchQuery, setSearchQuery] = useState('')
   const [enquiry, setEnquiry] = useState({ name: '', phone: '', question: '' })
   const [enquirySent, setEnquirySent] = useState(false)
+  const [enquirySubmitting, setEnquirySubmitting] = useState(false)
+  const [enquiryError, setEnquiryError] = useState('')
 
   const handleCatalogSearch = (e) => {
     e.preventDefault()
@@ -91,9 +63,18 @@ const PublicHome = () => {
     navigate(q ? `${basePath}/medicines?q=${encodeURIComponent(q)}` : `${basePath}/medicines`)
   }
 
-  const handleEnquirySubmit = (e) => {
+  const handleEnquirySubmit = async (e) => {
     e.preventDefault()
-    setEnquirySent(true)
+    setEnquirySubmitting(true)
+    setEnquiryError('')
+    try {
+      await adminApi.submitPublicEnquiry({ ...enquiry, subdomain: store.subdomain })
+      setEnquirySent(true)
+    } catch (err) {
+      setEnquiryError(err.message || 'Could not send your enquiry. Please try again.')
+    } finally {
+      setEnquirySubmitting(false)
+    }
   }
 
   const isOrderMode = store.shopMode === 'online_orders'
@@ -262,25 +243,27 @@ const PublicHome = () => {
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {POPULAR_PRODUCTS.map((prod) => (
+          {medicines.slice(0, 4).map((med) => (
             <div
-              key={prod.name}
+              key={med.id}
               className="flex flex-col overflow-hidden rounded-2xl border border-[#e7dfd3] bg-white shadow-[0_10px_24px_-16px_rgba(14,71,65,0.22)] transition hover:-translate-y-1 hover:border-[#b7d6cd]"
             >
               <div className="flex h-[170px] items-center justify-center bg-[#f6f7f6] p-3">
-                <img
-                  src={prod.image}
-                  alt={prod.name}
-                  className="h-full w-full rounded-xl object-contain"
-                />
+                {med.image ? (
+                  <img src={med.image} alt={med.name} className="h-full w-full rounded-xl object-contain" />
+                ) : (
+                  <Pill className="h-12 w-12 text-[#9ab8ae]" aria-hidden="true" />
+                )}
               </div>
               <div className="flex flex-1 flex-col p-4">
                 <h3 className="text-[15px] font-extrabold leading-snug text-[#0e4741]">
-                  {prod.name}
+                  {med.name}
                 </h3>
-                <p className="mt-1 flex-1 text-xs leading-relaxed text-[#526764]">{prod.desc}</p>
+                <p className="mt-1 flex-1 text-xs leading-relaxed text-[#526764]">
+                  {med.description || med.salt || med.brand || med.category}
+                </p>
                 <Link
-                  to={`${basePath}/medicines?q=${encodeURIComponent(prod.search)}`}
+                  to={`${basePath}/medicines?q=${encodeURIComponent(med.name)}`}
                   className="mt-3.5 inline-flex w-fit items-center gap-1 border-b border-[#0e4741] pb-0.5 text-xs font-bold text-[#0e4741] transition hover:border-[#eb633c] hover:text-[#eb633c]"
                 >
                   <span>{isOrderMode ? 'View & order' : 'Ask about availability'}</span>
@@ -289,6 +272,11 @@ const PublicHome = () => {
               </div>
             </div>
           ))}
+          {medicines.length === 0 && (
+            <p className="col-span-full rounded-xl border border-dashed border-[#d8d0c4] bg-white p-8 text-center text-sm text-[#5b6f6c]">
+              No medicines have been published yet.
+            </p>
+          )}
         </div>
       </section>
 
@@ -463,12 +451,14 @@ const PublicHome = () => {
                     className="w-full resize-none rounded-xl border border-[#dcd4c8] bg-white py-2.5 pl-9 pr-3 text-xs outline-none focus:border-[#0e4741]"
                   />
                 </div>
+                {enquiryError && <p role="alert" className="text-xs font-medium text-red-600">{enquiryError}</p>}
                 <button
                   type="submit"
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#0e4741] py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#145e56]"
+                  disabled={enquirySubmitting}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#0e4741] py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#145e56] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  <span>Send enquiry</span>
+                  <span>{enquirySubmitting ? 'Sending...' : 'Send enquiry'}</span>
                 </button>
               </form>
             )}
