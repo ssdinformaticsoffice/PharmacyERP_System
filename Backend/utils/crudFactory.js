@@ -39,7 +39,7 @@
     const doc = await Model.findOneAndUpdate(
       { _id: req.params.id, pharmacyId: req.pharmacyId },
       { $set: body },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!doc) {
       return res.status(404).json({ success: false, message: "Record not found" });

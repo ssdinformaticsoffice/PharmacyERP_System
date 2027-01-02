@@ -33,6 +33,17 @@ const superAdminSchema = new mongoose.Schema(
             enum: ["superadmin"],
         },
 
+        gender: {
+            type: String,
+            default: "Male",
+            trim: true,
+        },
+
+        avatar: {
+            type: String,
+            default: "",
+        },
+
         isActive: {
             type: Boolean,
             default: true,

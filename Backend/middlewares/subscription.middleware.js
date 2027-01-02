@@ -1,20 +1,29 @@
 ﻿import Subscription from "../modules/subscription.model.js";
 import Pharmacy from "../modules/pharmacy.model.js";
+import Plan from "../superadmin/models/plan.model.js";
 
-const PLANS = {
+const FALLBACK_PLANS = {
   free_trial: { amount: 0, days: 14 },
   monthly: { amount: 999, days: 30 },
   yearly: { amount: 4999, days: 365 },
 };
 
-export { PLANS };
-
-export const getPlanDetails = (plan) => {
-  const details = PLANS[plan];
+export const getPlanDetails = async (planKey) => {
+  const key = String(planKey || "").trim().toLowerCase();
+  if (!key) return null;
+  const dbPlan = await Plan.findOne({ key, isActive: true }).lean();
+  if (dbPlan) {
+    const amount = Number(dbPlan.monthlyPrice ?? dbPlan.amount ?? 0);
+    const days = Number(dbPlan.durationDays || (key === "yearly" ? 365 : key === "free_trial" ? 14 : 30));
+    const startDate = new Date();
+    const endDate = new Date(startDate.getTime() + days * 24 * 60 * 60 * 1000);
+    return { amount, startDate, endDate, days, key: dbPlan.key, name: dbPlan.name };
+  }
+  const details = FALLBACK_PLANS[key];
   if (!details) return null;
   const startDate = new Date();
   const endDate = new Date(startDate.getTime() + details.days * 24 * 60 * 60 * 1000);
-  return { amount: details.amount, startDate, endDate, days: details.days };
+  return { amount: details.amount, startDate, endDate, days: details.days, key };
 };
 
 export const syncSubscriptionStatus = async (pharmacyId) => {

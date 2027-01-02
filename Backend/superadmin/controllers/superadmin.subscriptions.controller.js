@@ -71,7 +71,7 @@ export const updateSubscriptionStatus = async (req, res) => {
   const subscription = await Subscription.findOneAndUpdate(
     { pharmacyId: req.params.pharmacyId },
     { status },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   if (!subscription) return res.status(404).json({ success: false, message: "Subscription not found" });
 

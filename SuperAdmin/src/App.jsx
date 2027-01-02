@@ -1,60 +1,148 @@
-import React, { useState, useCallback } from 'react';
-import { BrowserRouter } from 'react-router-dom';
+﻿import React, { useState, useCallback, useEffect } from 'react'
+import { BrowserRouter } from 'react-router-dom'
+import AppRoutes from './Routes/AppRoutes'
+import { ToastContainer } from './Pages/SharedUI'
 import {
-  INITIAL_TENANTS,
-  INITIAL_PLANS,
-  INITIAL_USERS,
-  INITIAL_PAYMENTS,
-} from './Pages/mockData';
-import AppRoutes from './Routes/AppRoutes';
-import { ToastContainer } from './Pages/SharedUI';
+  superAdminApi,
+  getAuthToken,
+  setAuthToken,
+  clearAuthToken,
+  normalizeTenant,
+  normalizePlan,
+  normalizeUser,
+  normalizePayment,
+  normalizeProfile,
+  normalizeAuditLog,
+  normalizeOverview,
+  normalizeReports,
+} from './services/api'
 
-const AUTH_STORAGE_KEY = 'pharmasmart_demo_auth';
+const AUTH_STORAGE_KEY = 'pharmasmart_demo_auth'
 
 function loadAuthUser() {
   try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY)
+    return raw ? JSON.parse(raw) : null
   } catch {
-    return null;
+    return null
   }
 }
 
 export default function App() {
-  const [authUser, setAuthUser] = useState(loadAuthUser);
-  const [tenants, setTenants] = useState(INITIAL_TENANTS);
-  const [plans, setPlans] = useState(INITIAL_PLANS);
-  const [users, setUsers] = useState(INITIAL_USERS);
-  const [payments, setPayments] = useState(INITIAL_PAYMENTS);
-  const [globalSearch, setGlobalSearch] = useState('');
-  const [toasts, setToasts] = useState([]);
+  const [authUser, setAuthUser] = useState(loadAuthUser)
+  const [tenants, setTenants] = useState([])
+  const [plans, setPlans] = useState([])
+  const [users, setUsers] = useState([])
+  const [payments, setPayments] = useState([])
+  const [overview, setOverview] = useState({ stats: {}, series: [], planBreakdown: [], recentTenants: [], recentPayments: [] })
+  const [reports, setReports] = useState({ summary: {}, planBreakdown: [], monthlyRevenue: [], recentPurchases: [] })
+  const [auditLogs, setAuditLogs] = useState([])
+  const [platformSettings, setPlatformSettings] = useState(null)
+  const [globalSearch, setGlobalSearch] = useState('')
+  const [toasts, setToasts] = useState([])
+  const [loading, setLoading] = useState(false)
 
   const addToast = useCallback((message) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, message }]);
+    const id = Date.now() + Math.random()
+    setToasts((prev) => [...prev, { id, message }])
     setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  }, []);
+      setToasts((prev) => prev.filter((t) => t.id !== id))
+    }, 3200)
+  }, [])
 
   const dismissToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
+
+  const loadBootstrap = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [pharmaciesRes, plansRes, usersRes, paymentsRes, overviewRes, reportsRes, auditRes, settingsRes] =
+        await Promise.allSettled([
+          superAdminApi.pharmacies(),
+          superAdminApi.plans(),
+          superAdminApi.users(),
+          superAdminApi.payments(),
+          superAdminApi.bootstrap(),
+          superAdminApi.reports(),
+          superAdminApi.auditLogs(),
+          superAdminApi.settings(),
+        ])
+
+      setTenants(pharmaciesRes.status === 'fulfilled' ? (pharmaciesRes.value.data || []).map(normalizeTenant) : [])
+      setPlans(plansRes.status === 'fulfilled' ? (plansRes.value.data || []).map(normalizePlan) : [])
+      setUsers(usersRes.status === 'fulfilled' ? (usersRes.value.data || []).map(normalizeUser) : [])
+      setPayments(paymentsRes.status === 'fulfilled' ? (paymentsRes.value.data || []).map(normalizePayment) : [])
+      if (overviewRes.status === 'fulfilled') {
+        setOverview(normalizeOverview(overviewRes.value.data || {}))
+      }
+      if (reportsRes.status === 'fulfilled') {
+        setReports(normalizeReports(reportsRes.value.data || {}))
+      }
+      if (auditRes.status === 'fulfilled') {
+        setAuditLogs((auditRes.value.data || []).map(normalizeAuditLog))
+      }
+      if (settingsRes.status === 'fulfilled') {
+        setPlatformSettings(settingsRes.value.data || null)
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (getAuthToken()) loadBootstrap().catch(() => {})
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [loadBootstrap])
+
+  useEffect(() => {
+    if (!getAuthToken()) return
+    let active = true
+    superAdminApi.profile()
+      .then((data) => {
+        if (!active) return
+        const profile = normalizeProfile(data.profile || data.superAdmin)
+        setAuthUser(profile)
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(profile))
+        loadBootstrap().catch(() => {})
+      })
+      .catch(() => {
+        if (!active) return
+        clearAuthToken()
+        localStorage.removeItem(AUTH_STORAGE_KEY)
+        setAuthUser(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [loadBootstrap])
 
   const handleLogin = useCallback(
-    (user) => {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-      setAuthUser(user);
-      addToast(`Welcome back, ${user.name}`);
+    async (payload) => {
+      const data = payload.mode === 'signup'
+        ? await superAdminApi.signup({ name: payload.name, email: payload.email, password: payload.password })
+        : await superAdminApi.login({ email: payload.email, password: payload.password })
+
+      setAuthToken(data.token)
+      const profile = normalizeProfile(data.profile || data.superAdmin || payload)
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(profile))
+      setAuthUser(profile)
+      addToast(`Welcome back, ${profile.name}`)
+      await loadBootstrap().catch(() => {})
+      return profile
     },
-    [addToast]
-  );
+    [addToast, loadBootstrap]
+  )
 
   const handleLogout = useCallback(() => {
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-    setAuthUser(null);
-    addToast('Logged out successfully');
-  }, [addToast]);
+    clearAuthToken()
+    localStorage.removeItem(AUTH_STORAGE_KEY)
+    setAuthUser(null)
+    addToast('Logged out successfully')
+  }, [addToast])
 
   return (
     <BrowserRouter>
@@ -70,11 +158,16 @@ export default function App() {
         setUsers={setUsers}
         payments={payments}
         setPayments={setPayments}
+        overview={overview}
+        reports={reports}
+        auditLogs={auditLogs}
+        platformSettings={platformSettings}
         globalSearch={globalSearch}
         setGlobalSearch={setGlobalSearch}
+        loading={loading}
         onToast={addToast}
       />
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </BrowserRouter>
-  );
+  )
 }

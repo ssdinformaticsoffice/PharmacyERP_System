@@ -15,8 +15,18 @@ import {
   PlusIcon,
   DownloadIcon,
   EyeIcon,
+  TrashIcon,
 } from './Icons';
-import { getInitials, exportRowsToCsv } from './mockData';
+import { exportRowsToCsv } from './mockData';
+import { superAdminApi, normalizeTenant } from '../services/api';
+
+const UI_STATUS_TO_DB = {
+  Active: 'active',
+  Pending: 'pending_payment',
+  Suspended: 'suspended',
+  Expired: 'expired',
+  Draft: 'draft',
+};
 
 const PLAN_PRICES = {
   Starter: 79,
@@ -97,23 +107,56 @@ export default function Tenants({
     );
   };
 
-  const handleStatusChange = (id, nextStatus) => {
-    setTenants((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, status: nextStatus } : t))
-    );
-    if (viewTenant && viewTenant.id === id) {
-      setViewTenant((prev) => ({ ...prev, status: nextStatus }));
+  const handleStatusChange = async (id, nextStatus) => {
+    const target = tenants.find((t) => t.id === id);
+    try {
+      await superAdminApi.updatePharmacyStatus(target?._id || id, UI_STATUS_TO_DB[nextStatus] || 'active');
+      setTenants((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, status: nextStatus } : t))
+      );
+      if (viewTenant && viewTenant.id === id) {
+        setViewTenant((prev) => ({ ...prev, status: nextStatus }));
+      }
+      onToast(`Tenant ${id} status updated to ${nextStatus}`);
+    } catch (err) {
+      onToast(err.message || 'Could not update tenant status');
     }
-    onToast(`Tenant ${id} status updated to ${nextStatus}`);
   };
 
-  const handleBulkStatus = (nextStatus) => {
-    setTenants((prev) =>
-      prev.map((t) =>
-        selectedIds.includes(t.id) ? { ...t, status: nextStatus } : t
-      )
+  const handleDeleteTenant = async (id) => {
+    const target = tenants.find((t) => t.id === id);
+    if (!target) return;
+    if (!window.confirm(`Delete tenant "${target.name}"? All related pharmacy data will be permanently removed.`)) return;
+    try {
+      await superAdminApi.deletePharmacy(target._id || id);
+      setTenants((prev) => prev.filter((t) => t.id !== id));
+      setSelectedIds((prev) => prev.filter((x) => x !== id));
+      if (viewTenant && viewTenant.id === id) setViewTenant(null);
+      onToast(`Deleted tenant ${target.name}`);
+    } catch (err) {
+      onToast(err.message || 'Could not delete tenant');
+    }
+  };
+
+  const handleBulkStatus = async (nextStatus) => {
+    const dbStatus = UI_STATUS_TO_DB[nextStatus] || 'active';
+    const selectedTenants = tenants.filter((t) => selectedIds.includes(t.id));
+    const results = await Promise.allSettled(
+      selectedTenants.map((t) => superAdminApi.updatePharmacyStatus(t._id || t.id, dbStatus))
     );
-    onToast(`Updated ${selectedIds.length} tenant(s) to ${nextStatus}`);
+    const updatedIds = selectedTenants
+      .filter((_, idx) => results[idx]?.status === 'fulfilled')
+      .map((t) => t.id);
+    if (updatedIds.length) {
+      setTenants((prev) =>
+        prev.map((t) =>
+          updatedIds.includes(t.id) ? { ...t, status: nextStatus } : t
+        )
+      );
+      onToast(`Updated ${updatedIds.length} tenant(s) to ${nextStatus}`);
+    } else {
+      onToast('Could not update selected tenants');
+    }
     setSelectedIds([]);
   };
 
@@ -136,48 +179,43 @@ export default function Tenants({
     onToast(`Exported ${filtered.length} tenants to CSV`);
   };
 
-  const handleAddTenant = (e) => {
+  const handleAddTenant = async (e) => {
     e.preventDefault();
     if (!newTenant.name.trim() || !newTenant.owner.trim() || !newTenant.email.trim()) {
       return;
     }
-    const nextNum = 1041 + tenants.length;
-    const created = {
-      id: `TEN-${nextNum}`,
-      name: newTenant.name.trim(),
-      domain: `${newTenant.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, '')
-        .slice(0, 14)}.pharmasmart.io`,
-      owner: newTenant.owner.trim(),
-      email: newTenant.email.trim(),
-      phone: newTenant.phone.trim() || '+1 (555) 234-5678',
-      city: newTenant.city.trim() || 'New York, NY',
-      plan: newTenant.plan,
-      branches: Number(newTenant.branches) || 1,
-      users: (Number(newTenant.branches) || 1) * 5,
-      mrr: PLAN_PRICES[newTenant.plan] || 199,
-      status: newTenant.status,
-      joinedDate: '2026-12-31',
-      lastBilling: newTenant.status === 'Active' ? '2026-12-31' : '—',
-      prescriptionsMonth: 0,
-      initials: getInitials(newTenant.name, 'PX'),
-      color: 'bg-teal-600',
-    };
-
-    setTenants((prev) => [created, ...prev]);
-    setAddOpen(false);
-    setNewTenant({
-      name: '',
-      owner: '',
-      email: '',
-      phone: '',
-      city: '',
-      plan: 'Growth',
-      branches: 1,
-      status: 'Active',
-    });
-    onToast(`Added new pharmacy tenant: ${created.name}`);
+    try {
+      const data = await superAdminApi.createPharmacy({
+        name: newTenant.name.trim(),
+        owner: newTenant.owner.trim(),
+        email: newTenant.email.trim(),
+        phone: newTenant.phone.trim() || '+1 (555) 234-5678',
+        city: newTenant.city.trim() || 'New York, NY',
+        plan: newTenant.plan,
+        branches: Number(newTenant.branches) || 1,
+        status: newTenant.status,
+      });
+      const created = normalizeTenant(data.data || data, tenants.length);
+      created.branches = Number(newTenant.branches) || 1;
+      created.users = created.branches * 5;
+      created.mrr = PLAN_PRICES[newTenant.plan] || 199;
+      created.status = newTenant.status;
+      setTenants((prev) => [created, ...prev]);
+      setAddOpen(false);
+      setNewTenant({
+        name: '',
+        owner: '',
+        email: '',
+        phone: '',
+        city: '',
+        plan: 'Growth',
+        branches: 1,
+        status: 'Active',
+      });
+      onToast(`Added new pharmacy tenant: ${created.name}`);
+    } catch (err) {
+      onToast(err.message || 'Could not create tenant');
+    }
   };
 
   return (
@@ -454,6 +492,15 @@ export default function Tenants({
                             Suspend
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTenant(t.id)}
+                          title="Delete tenant"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 transition-colors cursor-pointer"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -543,6 +590,14 @@ export default function Tenants({
                   Suspend Tenant
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => handleDeleteTenant(viewTenant.id)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                <TrashIcon className="w-4 h-4" />
+                Delete Tenant
+              </button>
               <button
                 type="button"
                 onClick={() => setViewTenant(null)}

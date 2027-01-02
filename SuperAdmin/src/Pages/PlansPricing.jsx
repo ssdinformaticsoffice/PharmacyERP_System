@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Modal } from './SharedUI';
 import { CheckIcon, EditIcon, PlusIcon, PlansIcon } from './Icons';
+import { superAdminApi, normalizePlan } from '../services/api';
 
 export default function PlansPricing({ plans, setPlans, onToast }) {
   const [billingCycle, setBillingCycle] = useState('monthly');
@@ -16,57 +17,64 @@ export default function PlansPricing({ plans, setPlans, onToast }) {
     storage: '500 GB cloud storage',
   });
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
-    setPlans((prev) =>
-      prev.map((p) =>
-        p.id === editingPlan.id
-          ? {
-              ...editingPlan,
-              monthlyPrice: Number(editingPlan.monthlyPrice),
-              annualPrice: Math.round(Number(editingPlan.monthlyPrice) * 0.8),
-            }
-          : p
-      )
-    );
-    onToast(`Updated ${editingPlan.name} plan configuration`);
-    setEditingPlan(null);
+    try {
+      const monthlyPrice = Number(editingPlan.monthlyPrice);
+      const data = await superAdminApi.updatePlan(editingPlan.id, {
+        monthlyPrice,
+        annualPrice: Math.round(monthlyPrice * 0.8),
+        tagline: editingPlan.tagline,
+        branchesLimit: editingPlan.branchesLimit,
+        usersLimit: editingPlan.usersLimit,
+        storage: editingPlan.storage,
+      });
+      const updated = normalizePlan(data.data || { ...editingPlan, monthlyPrice });
+      setPlans((prev) => prev.map((p) => (p.id === editingPlan.id ? updated : p)));
+      onToast(`Updated ${editingPlan.name} plan configuration`);
+      setEditingPlan(null);
+    } catch (err) {
+      onToast(err.message || 'Could not update plan');
+    }
   };
 
-  const handleCreatePlan = (e) => {
+  const handleCreatePlan = async (e) => {
     e.preventDefault();
     if (!newPlan.name.trim()) return;
     const price = Number(newPlan.monthlyPrice) || 99;
-    const created = {
-      id: `plan-${Date.now()}`,
-      name: newPlan.name.trim(),
-      tagline: newPlan.tagline.trim() || 'Custom pharmacy tier',
-      monthlyPrice: price,
-      annualPrice: Math.round(price * 0.8),
-      branchesLimit: newPlan.branchesLimit,
-      usersLimit: newPlan.usersLimit,
-      storage: newPlan.storage,
-      activeTenants: 0,
-      popular: false,
-      accent: 'border-slate-200',
-      badge: 'bg-teal-50 text-teal-700',
-      features: [
-        'POS & e-Prescription Billing',
-        'Multi-branch Inventory Sync',
-        'Priority Support',
-      ],
-    };
-    setPlans((prev) => [...prev, created]);
-    setCreateOpen(false);
-    setNewPlan({
-      name: '',
-      tagline: '',
-      monthlyPrice: 299,
-      branchesLimit: 'Up to 25 branches',
-      usersLimit: 'Up to 120 staff users',
-      storage: '500 GB cloud storage',
-    });
-    onToast(`Created new subscription tier: ${created.name}`);
+    const key = { Starter: 'free_trial', Growth: 'monthly', Enterprise: 'yearly' }[newPlan.name.trim()] || `custom_${Date.now()}`;
+    try {
+      const data = await superAdminApi.createPlan({
+        key,
+        name: newPlan.name.trim(),
+        tagline: newPlan.tagline.trim() || 'Custom pharmacy tier',
+        monthlyPrice: price,
+        annualPrice: Math.round(price * 0.8),
+        branchesLimit: newPlan.branchesLimit,
+        usersLimit: newPlan.usersLimit,
+        storage: newPlan.storage,
+        features: [
+          'POS & e-Prescription Billing',
+          'Multi-branch Inventory Sync',
+          'Priority Support',
+        ],
+        isActive: true,
+      });
+      const created = normalizePlan(data.data || data, plans.length);
+      setPlans((prev) => [...prev, created]);
+      setCreateOpen(false);
+      setNewPlan({
+        name: '',
+        tagline: '',
+        monthlyPrice: 299,
+        branchesLimit: 'Up to 25 branches',
+        usersLimit: 'Up to 120 staff users',
+        storage: '500 GB cloud storage',
+      });
+      onToast(`Created new subscription tier: ${created.name}`);
+    } catch (err) {
+      onToast(err.message || 'Could not create plan');
+    }
   };
 
   const totalPlanMrr = plans.reduce(

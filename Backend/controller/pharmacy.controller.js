@@ -43,6 +43,28 @@ export const checkSubdomain = async (req, res) => {
   });
 };
 
+const getRegistrationToken = (req) =>
+  req.headers.authorization?.startsWith("Bearer ")
+    ? req.headers.authorization.split(" ")[1]
+    : req.body.registrationToken;
+
+const verifyRegistrationToken = (token) => {
+  let decoded;
+  try {
+    decoded = jwtVerify(token);
+  } catch {
+    const err = new Error("Invalid or expired registration token");
+    err.status = 401;
+    throw err;
+  }
+  if (decoded.purpose !== "registration") {
+    const err = new Error("Invalid registration token");
+    err.status = 403;
+    throw err;
+  }
+  return decoded;
+};
+
 export const registerStep1 = async (req, res) => {
   const { name, ownerName, email, phone, subdomain } = req.body;
 
@@ -82,18 +104,16 @@ export const registerStep1 = async (req, res) => {
     });
   }
 
-  const pharmacy = await Pharmacy.create({
+  const data = {
     name: name.trim(),
     ownerName: ownerName.trim(),
     email: email.toLowerCase().trim(),
     phone: phone.trim(),
     subdomain: slug,
-    registrationStep: 1,
-    status: "draft",
-  });
+  };
 
   const registrationToken = generateToken(
-    { id: pharmacy._id, purpose: "registration" },
+    { purpose: "registration", step: 1, data },
     "1d"
   );
 
@@ -101,20 +121,13 @@ export const registerStep1 = async (req, res) => {
     success: true,
     message: "Step 1 completed",
     registrationToken,
-    pharmacy: {
-      id: pharmacy._id,
-      name: pharmacy.name,
-      subdomain: pharmacy.subdomain,
-      registrationStep: pharmacy.registrationStep,
-    },
+    pharmacy: { ...data, registrationStep: 1 },
   });
 };
 
 export const registerStep2 = async (req, res) => {
   const { drugLicense, gstNumber, city, state, address, password, confirmPassword } = req.body;
-  const token = req.headers.authorization?.startsWith("Bearer ")
-    ? req.headers.authorization.split(" ")[1]
-    : req.body.registrationToken;
+  const token = getRegistrationToken(req);
 
   if (!token) {
     return res.status(401).json({
@@ -125,26 +138,18 @@ export const registerStep2 = async (req, res) => {
 
   let decoded;
   try {
-    decoded = jwtVerify(token);
-  } catch {
-    return res.status(401).json({
+    decoded = verifyRegistrationToken(token);
+  } catch (err) {
+    return res.status(err.status || 401).json({
       success: false,
-      message: "Invalid or expired registration token",
+      message: err.message,
     });
   }
 
-  if (decoded.purpose !== "registration") {
-    return res.status(403).json({
+  if (Number(decoded.step) < 1 || !decoded.data) {
+    return res.status(400).json({
       success: false,
-      message: "Invalid registration token",
-    });
-  }
-
-  const pharmacy = await Pharmacy.findById(decoded.id);
-  if (!pharmacy || pharmacy.isRegistrationComplete) {
-    return res.status(404).json({
-      success: false,
-      message: "Registration draft not found or already completed",
+      message: "Please complete Step 1 before Step 2",
     });
   }
 
@@ -170,18 +175,18 @@ export const registerStep2 = async (req, res) => {
   }
 
   const hashedPassword = await bcrypt.hash(password, 12);
-
-  pharmacy.drugLicense = drugLicense.trim();
-  pharmacy.gstNumber = gstNumber ? gstNumber.trim() : "";
-  pharmacy.city = city.trim();
-  pharmacy.state = state.trim();
-  pharmacy.address = address ? address.trim() : "";
-  pharmacy.pendingPassword = hashedPassword;
-  pharmacy.registrationStep = 2;
-  await pharmacy.save();
+  const data = {
+    ...decoded.data,
+    drugLicense: drugLicense.trim(),
+    gstNumber: gstNumber ? gstNumber.trim() : "",
+    city: city.trim(),
+    state: state.trim(),
+    address: address ? address.trim() : "",
+    pendingPassword: hashedPassword,
+  };
 
   const registrationToken = generateToken(
-    { id: pharmacy._id, purpose: "registration" },
+    { purpose: "registration", step: 2, data },
     "1d"
   );
 
@@ -190,19 +195,16 @@ export const registerStep2 = async (req, res) => {
     message: "Step 2 completed",
     registrationToken,
     pharmacy: {
-      id: pharmacy._id,
-      name: pharmacy.name,
-      subdomain: pharmacy.subdomain,
-      registrationStep: pharmacy.registrationStep,
+      name: data.name,
+      subdomain: data.subdomain,
+      registrationStep: 2,
     },
   });
 };
 
 export const registerStep3 = async (req, res) => {
   const { plan } = req.body;
-  const token = req.headers.authorization?.startsWith("Bearer ")
-    ? req.headers.authorization.split(" ")[1]
-    : req.body.registrationToken;
+  const token = getRegistrationToken(req);
 
   if (!token) {
     return res.status(401).json({
@@ -213,36 +215,22 @@ export const registerStep3 = async (req, res) => {
 
   let decoded;
   try {
-    decoded = jwtVerify(token);
-  } catch {
-    return res.status(401).json({
+    decoded = verifyRegistrationToken(token);
+  } catch (err) {
+    return res.status(err.status || 401).json({
       success: false,
-      message: "Invalid or expired registration token",
+      message: err.message,
     });
   }
 
-  if (decoded.purpose !== "registration") {
-    return res.status(403).json({
-      success: false,
-      message: "Invalid registration token",
-    });
-  }
-
-  const pharmacy = await Pharmacy.findById(decoded.id).select("+pendingPassword");
-  if (!pharmacy || pharmacy.isRegistrationComplete) {
-    return res.status(404).json({
-      success: false,
-      message: "Registration draft not found or already completed",
-    });
-  }
-  if (pharmacy.registrationStep < 2 || !pharmacy.pendingPassword) {
+  if (Number(decoded.step) < 2 || !decoded.data?.pendingPassword) {
     return res.status(400).json({
       success: false,
       message: "Please complete Step 2 before selecting a subscription",
     });
   }
 
-  const planDetails = getPlanDetails(plan);
+  const planDetails = await getPlanDetails(plan);
   if (!planDetails) {
     return res.status(400).json({
       success: false,
@@ -250,22 +238,56 @@ export const registerStep3 = async (req, res) => {
     });
   }
 
+  const data = decoded.data;
+  const existing = await Pharmacy.findOne({
+    $or: [
+      { subdomain: data.subdomain },
+      { email: data.email },
+      { phone: data.phone },
+    ],
+  });
+
+  if (existing) {
+    return res.status(409).json({
+      success: false,
+      message: "Subdomain, email or mobile number is already registered",
+    });
+  }
+
+  const planKey = String(planDetails.key || plan || "").toLowerCase();
+  const isFree = planKey === "free_trial" || Number(planDetails.amount) === 0;
+
+  const pharmacy = await Pharmacy.create({
+    name: data.name,
+    ownerName: data.ownerName,
+    email: data.email,
+    phone: data.phone,
+    subdomain: data.subdomain,
+    drugLicense: data.drugLicense,
+    gstNumber: data.gstNumber,
+    city: data.city,
+    state: data.state,
+    address: data.address,
+    pendingPassword: data.pendingPassword,
+    registrationStep: 3,
+    status: isFree ? "active" : "pending_payment",
+    isRegistrationComplete: false,
+  });
+
   const subscription = await Subscription.create({
     pharmacyId: pharmacy._id,
-    plan,
+    plan: planKey,
     amount: planDetails.amount,
     startDate: planDetails.startDate,
     endDate: planDetails.endDate,
     status: "pending",
-    paymentStatus: plan === "free_trial" ? "not_required" : "pending",
+    paymentStatus: isFree ? "not_required" : "pending",
   });
 
   pharmacy.subscription = subscription._id;
-  pharmacy.registrationStep = 3;
-  pharmacy.status = "pending_payment";
   await pharmacy.save();
 
-  if (plan === "free_trial") {
+  if (isFree) {
     const result = await activatePharmacy(pharmacy, subscription, "trial_activated");
     return res.status(201).json(result);
   }
@@ -277,10 +299,16 @@ export const registerStep3 = async (req, res) => {
   subscription.paymentSignature = paymentSignature;
   await subscription.save();
 
+  const verifyToken = generateToken(
+    { id: pharmacy._id, purpose: "registration" },
+    "1d"
+  );
+
   return res.status(201).json({
     success: true,
     message: "Step 3 completed. Complete payment verification to activate your pharmacy.",
     requiresPayment: true,
+    registrationToken: verifyToken,
     payment: {
       paymentId,
       amount: subscription.amount,
@@ -289,60 +317,6 @@ export const registerStep3 = async (req, res) => {
       signature: paymentSignature,
     },
   });
-};
-
-const activatePharmacy = async (pharmacy, subscription, paymentId) => {
-  let admin = await Admin.findOne({ pharmacyId: pharmacy._id });
-
-  if (!admin) {
-    admin = await Admin.create({
-      pharmacyId: pharmacy._id,
-      name: pharmacy.ownerName,
-      email: pharmacy.email,
-      phone: pharmacy.phone,
-      password: pharmacy.pendingPassword,
-      role: "admin",
-      isActive: true,
-    });
-  }
-
-  subscription.status = "active";
-  subscription.paymentStatus = "verified";
-  subscription.paymentId = paymentId || subscription.paymentId;
-  subscription.verifiedAt = new Date();
-  await subscription.save();
-
-  pharmacy.status = "active";
-  pharmacy.isRegistrationComplete = true;
-  pharmacy.adminAccount = admin._id;
-  pharmacy.pendingPassword = undefined;
-  await pharmacy.save();
-
-  return {
-    success: true,
-    message: "Pharmacy registered and Admin account created successfully",
-    token: issueAdminToken(admin, pharmacy._id),
-    pharmacy: {
-      id: pharmacy._id,
-      name: pharmacy.name,
-      subdomain: pharmacy.subdomain,
-      status: pharmacy.status,
-      email: pharmacy.email,
-    },
-    subscription: {
-      id: subscription._id,
-      plan: subscription.plan,
-      status: subscription.status,
-      amount: subscription.amount,
-      endDate: subscription.endDate,
-    },
-    admin: {
-      id: admin._id,
-      name: admin.name,
-      email: admin.email,
-      role: admin.role,
-    },
-  };
 };
 
 export const verifyPayment = async (req, res) => {
@@ -405,48 +379,76 @@ export const verifyPayment = async (req, res) => {
 };
 
 const jwtVerify = (token) => jwt.verify(token, process.env.JWT_SECRET);
+async function activatePharmacy(pharmacy, subscription, paymentId) {
+  let admin = await Admin.findOne({ pharmacyId: pharmacy._id });
 
-export const renewSubscription = async (req, res) => {
-  const { plan, paymentId, signature } = req.body;
-  const planDetails = getPlanDetails(plan);
-
-  if (!planDetails || plan === "free_trial") {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid renewal plan. Choose monthly or yearly",
+  if (!admin) {
+    admin = await Admin.create({
+      pharmacyId: pharmacy._id,
+      name: pharmacy.ownerName,
+      email: pharmacy.email,
+      phone: pharmacy.phone,
+      password: pharmacy.pendingPassword,
+      role: "admin",
+      isActive: true,
     });
   }
 
-  if (!paymentId || !signature) {
-    return res.status(400).json({
-      success: false,
-      message: "paymentId and signature are required for renewal",
-    });
+  subscription.status = "active";
+  subscription.paymentStatus = "verified";
+  subscription.paymentId = paymentId || subscription.paymentId;
+  subscription.verifiedAt = new Date();
+  await subscription.save();
+
+  pharmacy.status = "active";
+  pharmacy.isRegistrationComplete = true;
+  pharmacy.adminAccount = admin._id;
+  pharmacy.pendingPassword = undefined;
+  await pharmacy.save();
+
+  return {
+    success: true,
+    message: "Pharmacy registered and Admin account created successfully",
+    token: issueAdminToken(admin, pharmacy._id),
+    pharmacy: {
+      id: pharmacy._id,
+      name: pharmacy.name,
+      subdomain: pharmacy.subdomain,
+      status: pharmacy.status,
+      email: pharmacy.email,
+    },
+    subscription: {
+      id: subscription._id,
+      plan: subscription.plan,
+      status: subscription.status,
+      amount: subscription.amount,
+      endDate: subscription.endDate,
+    },
+    admin: {
+      id: admin._id,
+      name: admin.name,
+      email: admin.email,
+      role: admin.role,
+    },
+  };
+};
+
+
+export const renewSubscription = async (req, res) => {
+  const { plan } = req.body;
+  const planDetails = await getPlanDetails(plan);
+  const planKey = String(planDetails?.key || plan || "").toLowerCase();
+  if (!planDetails) {
+    return res.status(400).json({ success: false, message: "Invalid or inactive plan selected" });
   }
 
   const subscription = await Subscription.findOne({ pharmacyId: req.pharmacyId });
   if (!subscription) {
-    return res.status(404).json({
-      success: false,
-      message: "Subscription not found",
-    });
+    return res.status(404).json({ success: false, message: "Subscription not found" });
   }
 
-  const expectedSignature = signPayment(
-    paymentId,
-    planDetails.amount,
-    subscription._id.toString()
-  );
-
-  if (signature !== expectedSignature) {
-    return res.status(400).json({
-      success: false,
-      message: "Payment verification failed",
-    });
-  }
-
-  const baseDate =
-    new Date(subscription.endDate) > new Date() ? new Date(subscription.endDate) : new Date();
+  const isFree = planKey === "free_trial" || Number(planDetails.amount) === 0;
+  const baseDate = new Date(subscription.endDate) > new Date() ? new Date(subscription.endDate) : new Date();
 
   subscription.renewalHistory.push({
     plan: subscription.plan,
@@ -457,13 +459,14 @@ export const renewSubscription = async (req, res) => {
     renewedAt: new Date(),
   });
 
-  subscription.plan = plan;
-  subscription.amount = planDetails.amount;
+  subscription.plan = planKey;
+  subscription.amount = Number(planDetails.amount) || 0;
   subscription.startDate = new Date();
-  subscription.endDate = new Date(baseDate.getTime() + planDetails.days * 24 * 60 * 60 * 1000);
+  subscription.endDate = new Date(baseDate.getTime() + Number(planDetails.days || 30) * 24 * 60 * 60 * 1000);
   subscription.status = "active";
-  subscription.paymentStatus = "verified";
-  subscription.paymentId = paymentId;
+  subscription.paymentStatus = isFree ? "not_required" : "verified";
+  subscription.paymentId = isFree ? `TRIAL-${Date.now()}` : `PAY-${Date.now()}`;
+  subscription.paymentGateway = isFree ? "Free Trial" : "Manual/Offline";
   subscription.verifiedAt = new Date();
   await subscription.save();
 
@@ -471,7 +474,7 @@ export const renewSubscription = async (req, res) => {
 
   return res.status(200).json({
     success: true,
-    message: "Subscription renewed successfully",
+    message: "Plan activated successfully",
     subscription: {
       plan: subscription.plan,
       status: subscription.status,
@@ -538,3 +541,6 @@ export const getPublicSite = async (req, res) => {
     medicines,
   });
 };
+
+
+

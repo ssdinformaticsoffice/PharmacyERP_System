@@ -18,7 +18,7 @@ export const updatePlatformSettings = async (req, res) => {
   const settings = await PlatformSetting.findOneAndUpdate(
     { key: "global" },
     { $set: updates, $setOnInsert: { key: "global" } },
-    { new: true, upsert: true, runValidators: true }
+    { returnDocument: 'after', upsert: true, runValidators: true }
   );
   await logSuperAdminAction(req, { action: "Updated platform settings", target: "Platform Settings", severity: "Info", meta: updates });
   return res.status(200).json({ success: true, message: "Settings updated", data: settings });

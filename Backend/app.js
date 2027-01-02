@@ -1,6 +1,5 @@
 import express from "express";
 import cors from "cors";
-import morgan from "morgan";
 
 import SuperAdminrouter from "./superadmin/routes/superadmin.routes.js";
 import pharmacyRouter from "./routes/pharmacy.routes.js";
@@ -14,11 +13,17 @@ import saleRouter from "./routes/sale.routes.js";
 import { notFound, errorHandler } from "./utils/error.js";
 
 const app = express();
+app.set("etag", false);
+app.use((req, res, next) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
+  next();
+});
 
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(morgan("dev"));
 
 app.get("/", (req, res) => {
   res.status(200).json({

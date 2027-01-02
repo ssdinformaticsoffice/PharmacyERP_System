@@ -1,4 +1,5 @@
-﻿import Admin from "../../modules/admin.model.js";
+﻿import bcrypt from "bcryptjs";
+import Admin from "../../modules/admin.model.js";
 import Pharmacy from "../../modules/pharmacy.model.js";
 
 const escapeRegex = (v = "") => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -27,7 +28,7 @@ export const updateAdminStatus = async (req, res) => {
   if (typeof isActive !== "boolean") {
     return res.status(400).json({ success: false, message: "isActive must be boolean" });
   }
-  const admin = await Admin.findByIdAndUpdate(req.params.id, { isActive }, { new: true }).select("-password");
+  const admin = await Admin.findByIdAndUpdate(req.params.id, { isActive }, { returnDocument: 'after' }).select("-password");
   if (!admin) return res.status(404).json({ success: false, message: "Admin not found" });
   return res.status(200).json({ success: true, message: "Admin status updated", data: admin });
 };
@@ -39,6 +40,40 @@ export const getPlatformUsersSummary = async (req, res) => {
     Pharmacy.countDocuments(),
   ]);
   return res.status(200).json({ success: true, data: { totalAdmins, activeAdmins, totalPharmacies } });
+};
+
+export const invitePlatformUser = async (req, res) => {
+  const { name, email, role, tenant } = req.body;
+  if (!name || !email) {
+    return res.status(400).json({ success: false, message: "name and email are required" });
+  }
+
+  const cleanEmail = String(email).toLowerCase().trim();
+  const existing = await Admin.findOne({ email: cleanEmail });
+  if (existing) return res.status(409).json({ success: false, message: "A user with this email already exists" });
+
+  let pharmacy = tenant ? await Pharmacy.findOne({ name: tenant }) : null;
+  if (!pharmacy) pharmacy = await Pharmacy.findOne().sort({ createdAt: 1 });
+  if (!pharmacy) {
+    return res.status(400).json({ success: false, message: "Create a pharmacy tenant before inviting users" });
+  }
+
+  const tempPassword = process.env.SUPER_ADMIN_TEMP_PASSWORD || "Pharmora@123";
+  const admin = await Admin.create({
+    pharmacyId: pharmacy._id,
+    name: String(name).trim(),
+    email: cleanEmail,
+    phone: "",
+    password: await bcrypt.hash(tempPassword, 12),
+    role: "admin",
+    isActive: false,
+  });
+
+  return res.status(201).json({
+    success: true,
+    message: "Invitation created",
+    data: { ...admin.toObject(), pharmacyId: { _id: pharmacy._id, name: pharmacy.name, subdomain: pharmacy.subdomain, status: pharmacy.status }, invitedRole: role || "Pharmacist" },
+  });
 };
 
 

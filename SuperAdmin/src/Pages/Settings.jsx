@@ -6,6 +6,7 @@ import {
   EyeIcon,
   CheckCircleIcon,
 } from './Icons';
+import { superAdminApi } from '../services/api';
 
 const STORAGE_KEY = 'pharmasmart_superadmin_settings';
 
@@ -90,10 +91,18 @@ const SECTIONS = [
   { id: 'system', label: 'System Information', icon: CheckCircleIcon },
 ];
 
-export default function Settings({ onToast }) {
+const mergePlatformSettings = (base, platformSettings) => ({
+  ...base,
+  ...(platformSettings?.platformName ? { appName: platformSettings.platformName } : {}),
+  ...(typeof platformSettings?.enforce2FAForTenantOwners === 'boolean'
+    ? { twoFactorEnabled: platformSettings.enforce2FAForTenantOwners }
+    : {}),
+});
+
+export default function Settings({ platformSettings, onToast }) {
   const [activeTab, setActiveTab] = useState('general');
-  const [savedSettings, setSavedSettings] = useState(loadSavedSettings);
-  const [form, setForm] = useState(loadSavedSettings);
+  const [savedSettings, setSavedSettings] = useState(() => mergePlatformSettings(loadSavedSettings(), platformSettings));
+  const [form, setForm] = useState(() => mergePlatformSettings(loadSavedSettings(), platformSettings));
   const [sessions, setSessions] = useState(DEMO_SESSIONS);
 
   const [passwords, setPasswords] = useState({
@@ -109,10 +118,18 @@ export default function Settings({ onToast }) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(savedSettings));
   }, [savedSettings]);
 
-  const handleSaveSettings = (e) => {
+  const handleSaveSettings = async (e) => {
     e.preventDefault();
-    setSavedSettings(form);
-    onToast('Settings saved successfully');
+    try {
+      await superAdminApi.updateSettings({
+        platformName: form.appName,
+        enforce2FAForTenantOwners: form.twoFactorEnabled,
+      });
+      setSavedSettings(form);
+      onToast('Settings saved successfully');
+    } catch (err) {
+      onToast(err.message || 'Could not save settings');
+    }
   };
 
   const handleCancelSettings = () => {
@@ -126,7 +143,7 @@ export default function Settings({ onToast }) {
     onToast('Changes discarded');
   };
 
-  const handlePasswordChange = (e) => {
+  const handlePasswordChange = async (e) => {
     e.preventDefault();
     setPasswordError('');
 
@@ -149,12 +166,21 @@ export default function Settings({ onToast }) {
       return;
     }
 
-    setPasswords({
-      currentPassword: '',
-      newPassword: '',
-      confirmPassword: '',
-    });
-    onToast('Password updated successfully (demo mode)');
+    try {
+      await superAdminApi.changePassword({
+        currentPassword: passwords.currentPassword,
+        newPassword: passwords.newPassword,
+        confirmPassword: passwords.confirmPassword,
+      });
+      setPasswords({
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      });
+      onToast('Password updated successfully');
+    } catch (err) {
+      setPasswordError(err.message || 'Could not update password.');
+    }
   };
 
   const handleLogoutAllDevices = () => {

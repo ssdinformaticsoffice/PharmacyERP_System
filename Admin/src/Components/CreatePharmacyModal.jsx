@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+﻿import React, { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,27 +21,26 @@ import {
 import { AnimatePresence, motion } from 'motion/react'
 import { apiRequest, setAuthSession } from '../StoreAdmin/services/api'
 
-const PLANS = [
-  {
-    name: 'Free Trial',
-    price: 'Free',
-    period: '/14 days',
-    tagline: 'Try billing, inventory & website',
-  },
-  {
-    name: 'Monthly Plan',
-    price: '₹999',
-    period: '/month',
-    tagline: 'Full ERP, GST reports & priority support',
-    popular: true,
-  },
-  {
-    name: 'Yearly Plan',
-    price: '₹4,999',
-    period: '/year',
-    tagline: 'All monthly features • Save 58%',
-  },
+const FALLBACK_PLANS = [
+  { key: 'free_trial', name: 'Free Trial', priceLabel: 'Free', period: '/14 days', tagline: 'Try billing, inventory & website' },
+  { key: 'monthly', name: 'Monthly Plan', priceLabel: '₹1,999', period: '/month', tagline: 'Full ERP, GST reports & priority support', popular: true },
+  { key: 'yearly', name: 'Yearly Plan', priceLabel: '₹14,999', period: '/year', tagline: 'All monthly features & yearly savings' },
 ]
+
+const formatPlan = (p) => {
+  const amount = Number(p.monthlyPrice ?? p.amount ?? 0)
+  const days = Number(p.durationDays || 0)
+  const isFree = amount === 0 || p.key === 'free_trial'
+  const period = isFree ? (days ? `/${days} days` : '/trial') : (days >= 365 ? '/year' : '/month')
+  return {
+    key: p.key,
+    name: p.name || 'Plan',
+    priceLabel: isFree ? 'Free' : `₹${amount.toLocaleString('en-IN')}`,
+    period,
+    tagline: p.tagline || 'Subscription plan',
+    popular: Boolean(p.popular),
+  }
+}
 
 const STEP_META = [
   {
@@ -83,15 +82,10 @@ const INITIAL_FORM = {
   address: '',
   password: '',
   confirmPassword: '',
-  planName: 'Monthly Plan',
+  planKey: 'monthly',
   agreeTerms: true,
 }
 
-const planToApi = (name) => {
-  if (name === 'Free Trial') return 'free_trial'
-  if (name === 'Yearly Plan') return 'yearly'
-  return 'monthly'
-}
 
 const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogin }) => {
   const [step, setStep] = useState(1)
@@ -108,6 +102,23 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
   const [submitError, setSubmitError] = useState('')
   const [registrationToken, setRegistrationToken] = useState('')
   const [created, setCreated] = useState(null)
+  const [plans, setPlans] = useState(FALLBACK_PLANS)
+
+  useEffect(() => {
+    let active = true
+    apiRequest('/api/pharmacy/public-plans', { auth: false })
+      .then((res) => {
+        if (!active) return
+        const list = (res?.data || [])
+          .filter((p) => p?.isActive !== false)
+          .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+          .slice(0, 3)
+        if (list.length) setPlans(list.map(formatPlan))
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
 
   const subdomainStatus = useMemo(() => {
     const clean = form.subdomain.trim()
@@ -277,7 +288,7 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
       const data = await apiRequest('/api/pharmacy/register/step3', {
         method: 'POST',
         auth: false,
-        body: { registrationToken, plan: planToApi(form.planName) },
+        body: { registrationToken, plan: form.planKey },
       })
 
       let finalData = data
@@ -287,7 +298,7 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
           method: 'POST',
           auth: false,
           body: {
-            registrationToken,
+            registrationToken: data.registrationToken || registrationToken,
             paymentId: data.payment?.paymentId,
             signature: data.payment?.signature,
           },
@@ -306,7 +317,7 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
     }
   }
 
-  const selectedPlan = PLANS.find((p) => p.name === form.planName) || PLANS[1]
+  const selectedPlan = plans.find((p) => p.key === form.planKey) || plans.find((p) => p.name === form.planName) || plans[0]
   const currentMeta = STEP_META[step - 1]
   const progressPercent = (step / 3) * 100
 
@@ -591,7 +602,7 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                             </p>
                           ) : subdomainStatus === 'available' ? (
                             <p className="mt-1.5 pl-3 text-xs font-semibold text-[#0b7a48]">
-                              ✓ https://{form.subdomain}.pharmacy.com is available
+                              âœ“ https://{form.subdomain}.pharmacy.com is available
                             </p>
                           ) : subdomainStatus === 'taken' ? (
                             <p className="mt-1.5 pl-3 text-xs font-medium text-red-600">
@@ -838,13 +849,13 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                         className="space-y-4"
                       >
                         <div className="space-y-2.5">
-                          {PLANS.map((plan) => {
+                          {plans.map((plan) => {
                             const active = form.planName === plan.name
                             return (
                               <button
                                 key={plan.name}
                                 type="button"
-                                onClick={() => updateField('planName', plan.name)}
+                                onClick={() => setForm((prev) => ({ ...prev, planName: plan.name, planKey: plan.key }))}
                                 className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border px-4 py-3.5 text-left transition ${
                                   active
                                     ? 'border-[#0c854e] bg-[#effaf4] ring-2 ring-[#0c854e]/15'
@@ -878,7 +889,7 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                                 </div>
                                 <div className="text-right">
                                   <span className="text-base font-extrabold text-[#075e38]">
-                                    {plan.price}
+                                    {plan.priceLabel}
                                   </span>
                                   <span className="block text-[11px] font-medium text-[#64748b]">
                                     {plan.period}
@@ -1004,3 +1015,8 @@ const CreatePharmacyModal = ({ isOpen, initialPlan, onClose, onComplete, onSwitc
 }
 
 export default CreatePharmacyModal
+
+
+
+
+

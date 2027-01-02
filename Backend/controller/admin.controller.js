@@ -70,7 +70,7 @@ export const adminLogin = async (req, res) => {
     });
   }
 
-  const { isActive } = await syncSubscriptionStatus(pharmacy._id);
+  const { isActive, subscription } = await syncSubscriptionStatus(pharmacy._id);
 
   if (pharmacy.status === "suspended") {
     return res.status(403).json({
@@ -80,9 +80,20 @@ export const adminLogin = async (req, res) => {
   }
 
   if (!isActive) {
-    return res.status(403).json({
-      success: false,
-      message: "Subscription expired. Please renew to log in.",
+    admin.lastLogin = new Date();
+    await admin.save();
+    const token = generateToken(
+      { id: admin._id, role: admin.role, pharmacyId: pharmacy._id },
+      "7d"
+    );
+    return res.status(200).json({
+      success: true,
+      requiresPlanSelection: true,
+      message: "Your subscription has expired. Please choose a plan to continue.",
+      token,
+      admin: { id: admin._id, name: admin.name, email: admin.email, role: admin.role },
+      pharmacy: { id: pharmacy._id, name: pharmacy.name, subdomain: pharmacy.subdomain, status: pharmacy.status },
+      subscription: subscription ? { plan: subscription.plan, status: subscription.status, endDate: subscription.endDate } : null,
     });
   }
 
@@ -150,7 +161,7 @@ export const updatePharmacyProfile = async (req, res) => {
   const pharmacy = await Pharmacy.findByIdAndUpdate(
     req.pharmacyId,
     { $set: updates },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   return res.status(200).json({
@@ -436,3 +447,5 @@ export const getDashboardBundle = async (req, res) => {
     } : null,
   });
 };
+
+

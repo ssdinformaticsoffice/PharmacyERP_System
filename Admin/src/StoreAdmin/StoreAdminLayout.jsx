@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+﻿import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   BarChart3,
   Bell,
@@ -64,6 +64,7 @@ const EMPTY_STORE = {
 
 const StoreAdminLayout = () => {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [activeTab, setActiveTab] = useState('dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [globalSearch, setGlobalSearch] = useState('')
@@ -78,6 +79,10 @@ const StoreAdminLayout = () => {
   const [stats, setStats] = useState(null)
   const [salesTrends, setSalesTrends] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [planGate, setPlanGate] = useState({ open: false, message: '' })
+  const [plans, setPlans] = useState([])
+  const [subscriptionInfo, setSubscriptionInfo] = useState(null)
+  const [renewingPlan, setRenewingPlan] = useState('')
 
   useEffect(() => {
     let mounted = true
@@ -109,7 +114,21 @@ const StoreAdminLayout = () => {
           return [...sysNotes, ...keep].slice(0, 12)
         })
       } catch (err) {
-        if (err?.status === 401 || err?.status === 403) {
+        if (err?.status === 401) {
+          clearAuthSession()
+          navigate('/', { replace: true })
+          return
+        }
+        if (err?.status === 403) {
+          const msg = err?.data?.message || err?.message || ''
+          if (msg.toLowerCase().includes('subscription') || msg.toLowerCase().includes('renew') || msg.toLowerCase().includes('plan') || msg.toLowerCase().includes('expired')) {
+            if (mounted) {
+              setPlanGate({ open: true, message: msg })
+              try { const sub = await adminApi.mySubscription(); if (mounted) setSubscriptionInfo(sub.subscription || null) } catch {}
+              try { const pl = await adminApi.publicPlans(); if (mounted) setPlans((pl.data || []).filter(x=>x.isActive !== false).sort((x,y)=>Number(x.sortOrder??0)-Number(y.sortOrder??0)).slice(0,3)) } catch {}
+            }
+            return
+          }
           clearAuthSession()
           navigate('/', { replace: true })
           return
@@ -253,6 +272,28 @@ const StoreAdminLayout = () => {
   }
   const markAllRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
+  }
+
+  useEffect(() => {
+    if (searchParams.get('renew') === '1') {
+      setPlanGate({ open: true, message: 'Your subscription has expired. Please choose a plan to continue.' })
+      adminApi.mySubscription().then((r)=>setSubscriptionInfo(r.subscription||null)).catch(()=>{})
+      adminApi.publicPlans().then((r)=>setPlans((r.data||[]).filter(x=>x.isActive!==false).sort((x,y)=>Number(x.sortOrder??0)-Number(y.sortOrder??0)).slice(0,3))).catch(()=>{})
+    }
+  }, [searchParams])
+
+  const handleRenewPlan = async (planKey) => {
+    try {
+      setRenewingPlan(planKey)
+      await adminApi.renewSubscription(planKey)
+      setPlanGate({ open: false, message: '' })
+      navigate('/admin', { replace: true })
+      window.location.reload()
+    } catch (e) {
+      window.alert(e?.message || 'Could not activate plan')
+    } finally {
+      setRenewingPlan('')
+    }
   }
 
   const handleLogout = () => {
@@ -410,6 +451,58 @@ const StoreAdminLayout = () => {
     </div>
   )
 
+  const PlanGateModal = () => {
+    if (!planGate.open) return null
+    const formatPlan = (p) => {
+      const amount = Number(p.monthlyPrice ?? p.amount ?? 0)
+      const days = Number(p.durationDays || 0)
+      const isFree = amount === 0 || p.key === 'free_trial'
+      const period = isFree ? (days ? `/${days} days` : '/trial') : (days >= 365 ? '/year' : '/month')
+      return { ...p, priceLabel: isFree ? 'Free' : `Rs.${amount.toLocaleString('en-IN')}`, period, isFree }
+    }
+    return (
+      <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+        <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+          <div className="p-6 border-b border-slate-100 flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-extrabold text-[#0f1f2e]">Choose a Plan to Continue</h2>
+              <p className="text-sm text-[#526575] mt-1">{planGate.message || 'Your plan has expired. Select a plan to reactivate your pharmacy dashboard and website.'}</p>
+              {subscriptionInfo?.endDate && <p className="text-xs text-amber-700 mt-2 font-semibold">Previous plan: {subscriptionInfo.plan} | Ended: {new Date(subscriptionInfo.endDate).toLocaleDateString('en-IN')}</p>}
+            </div>
+            <button type="button" onClick={handleLogout} className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer">Logout</button>
+          </div>
+          <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+            {(plans || []).map((raw) => {
+              const plan = formatPlan(raw)
+              return (
+                <div key={plan.key || plan._id} className={`rounded-2xl border p-5 ${plan.popular ? 'border-[#0e8a52] ring-2 ring-[#0e8a52]/10' : 'border-slate-200'}`}>
+                  {plan.popular && <div className="inline-flex mb-3 rounded-full bg-[#0b7a48] px-2.5 py-1 text-[10px] font-bold text-white">Most Popular</div>}
+                  <h3 className="text-lg font-bold text-[#0f1f2e]">{plan.name}</h3>
+                  <p className="text-xs text-[#64748b] mt-1">{plan.tagline || 'Subscription plan'}</p>
+                  <div className="mt-4 flex items-baseline gap-1">
+                    <span className="text-3xl font-extrabold text-[#075e38]">{plan.priceLabel}</span>
+                    <span className="text-sm text-[#64748b]">{plan.period}</span>
+                  </div>
+                  <ul className="mt-4 space-y-2 text-sm text-[#334155]">
+                    {(plan.features || []).slice(0,5).map((f) => <li key={f} className="flex gap-2"><span className="text-[#0c854e]">?</span><span>{f}</span></li>)}
+                  </ul>
+                  <button type="button" disabled={renewingPlan===plan.key} onClick={()=>handleRenewPlan(plan.key)} className={`mt-5 w-full rounded-lg px-4 py-2.5 text-sm font-bold cursor-pointer disabled:opacity-60 ${plan.popular ? 'bg-[#0d8b53] text-white hover:bg-[#0a7445]' : 'border border-slate-200 text-[#0f2434] hover:bg-slate-50'}`}>
+                    {renewingPlan===plan.key ? 'Activating...' : (plan.isFree ? 'Start Free Trial' : 'Choose Plan')}
+                  </button>
+                </div>
+              )
+            })}
+            {!plans.length && <div className="md:col-span-3 text-sm text-slate-500 p-6 text-center border border-dashed border-slate-200 rounded-xl">No active plans found. Please contact support.</div>}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (planGate.open) {
+    return <div className="min-h-screen bg-[#f5f8f7]"><PlanGateModal /></div>
+  }
+
   return (
     <div className="flex min-h-screen bg-[#f5f8f7] text-[#0f1f2e]">
       {/* Desktop Sidebar */}
@@ -446,7 +539,7 @@ const StoreAdminLayout = () => {
                 {currentMenu.label}
               </h1>
               <p className="hidden truncate text-[11.5px] font-medium text-[#0b7a48] sm:block">
-                {store.name} • {store.domain}
+                {store.name} â€¢ {store.domain}
               </p>
             </div>
           </div>
@@ -462,7 +555,7 @@ const StoreAdminLayout = () => {
               className="w-full rounded-full border border-slate-200 bg-[#f6f9f8] py-2 pl-10 pr-12 text-sm outline-none transition focus:border-[#0c854e] focus:bg-white focus:ring-2 focus:ring-[#0c854e]/15"
             />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
-              ⌘K
+              âŒ˜K
             </span>
 
             {searchResults && (
@@ -516,7 +609,7 @@ const StoreAdminLayout = () => {
           <div className="flex items-center gap-2">
             <span className="hidden items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 sm:inline-flex">
               <Gem className="h-3.5 w-3.5" />
-              <span>Trial • {store.trialDaysLeft}d left</span>
+              <span>Trial â€¢ {store.trialDaysLeft}d left</span>
             </span>
 
             <button
@@ -657,3 +750,6 @@ const StoreAdminLayout = () => {
 }
 
 export default StoreAdminLayout
+
+
+

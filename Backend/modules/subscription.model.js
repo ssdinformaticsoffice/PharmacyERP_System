@@ -9,8 +9,8 @@ const subscriptionSchema = new mongoose.Schema(
     },
     plan: {
       type: String,
-      enum: ["free_trial", "monthly", "yearly"],
       required: true,
+      trim: true,
     },
     amount: { type: Number, required: true, default: 0 },
     currency: { type: String, default: "INR" },
@@ -54,3 +54,4 @@ subscriptionSchema.index({ pharmacyId: 1 }, { unique: true });
 const Subscription = mongoose.model("Subscription", subscriptionSchema);
 
 export default Subscription;
+

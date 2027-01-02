@@ -8,7 +8,7 @@ export default function Login({ onLogin }) {
   const [password, setPassword] = useState('admin123');
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -24,13 +24,12 @@ export default function Login({ onLogin }) {
       return;
     }
 
-    // Frontend demo login (replace with backend API call later)
-    onLogin({
-      name: 'Dr. Aarav Mehta',
-      email: trimmedEmail,
-      role: 'Super Admin',
-    });
-    navigate('/dashboard', { replace: true });
+    try {
+      await onLogin({ email: trimmedEmail, password });
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err.message || 'Login failed. Please try again.');
+    }
   };
 
   return (

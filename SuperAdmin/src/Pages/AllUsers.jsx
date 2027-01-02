@@ -9,6 +9,7 @@ import {
   PlusIcon,
 } from './Icons';
 import { getInitials } from './mockData';
+import { superAdminApi, normalizeUser } from '../services/api';
 
 export default function AllUsers({
   users,
@@ -45,36 +46,46 @@ export default function AllUsers({
     });
   }, [users, roleFilter, statusFilter, effectiveSearch]);
 
-  const handleToggleStatus = (user) => {
+  const handleToggleStatus = async (user) => {
     const next = user.status === 'Active' ? 'Suspended' : 'Active';
-    setUsers((prev) =>
-      prev.map((u) => (u.id === user.id ? { ...u, status: next } : u))
-    );
-    onToast(`${user.name} is now ${next}`);
+    try {
+      await superAdminApi.updateUserStatus(user._id || user.id, next === 'Active');
+      setUsers((prev) =>
+        prev.map((u) => (u.id === user.id ? { ...u, status: next } : u))
+      );
+      onToast(`${user.name} is now ${next}`);
+    } catch (err) {
+      onToast(err.message || 'Could not update user status');
+    }
   };
 
-  const handleInvite = (e) => {
+  const handleInvite = async (e) => {
     e.preventDefault();
     if (!inviteForm.name.trim() || !inviteForm.email.trim()) return;
-    const created = {
-      id: `USR-${String(users.length + 1).padStart(3, '0')}`,
-      name: inviteForm.name.trim(),
-      email: inviteForm.email.trim(),
-      role: inviteForm.role,
-      tenant: inviteForm.tenant,
-      lastActive: 'Pending invite',
-      twoFactor: false,
-      status: 'Invited',
-    };
-    setUsers((prev) => [created, ...prev]);
-    setInviteOpen(false);
-    setInviteForm({
-      name: '',
-      email: '',
-      role: 'Pharmacist',
-      tenant: tenants[0]?.name || 'PharmaSmart HQ',
-    });
-    onToast(`Invitation sent to ${created.email}`);
+    try {
+      const data = await superAdminApi.inviteUser({
+        name: inviteForm.name.trim(),
+        email: inviteForm.email.trim(),
+        role: inviteForm.role,
+        tenant: inviteForm.tenant,
+      });
+      const created = normalizeUser(data.data || data, users.length);
+      created.role = inviteForm.role;
+      created.tenant = inviteForm.tenant;
+      created.lastActive = 'Pending invite';
+      created.status = 'Invited';
+      setUsers((prev) => [created, ...prev]);
+      setInviteOpen(false);
+      setInviteForm({
+        name: '',
+        email: '',
+        role: 'Pharmacist',
+        tenant: tenants[0]?.name || 'PharmaSmart HQ',
+      });
+      onToast(`Invitation sent to ${created.email}`);
+    } catch (err) {
+      onToast(err.message || 'Could not send invitation');
+    }
   };
 
   return (

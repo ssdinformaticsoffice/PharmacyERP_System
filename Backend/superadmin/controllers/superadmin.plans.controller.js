@@ -22,7 +22,7 @@ export const createPlan = async (req, res) => {
 };
 
 export const updatePlan = async (req, res) => {
-  const plan = await Plan.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true, runValidators: true });
+  const plan = await Plan.findByIdAndUpdate(req.params.id, { $set: req.body }, { returnDocument: 'after', runValidators: true });
   if (!plan) return res.status(404).json({ success: false, message: "Plan not found" });
   await logSuperAdminAction(req, { action: "Updated plan", target: plan.name, severity: "Info", meta: { planId: plan._id } });
   return res.status(200).json({ success: true, message: "Plan updated", data: plan });

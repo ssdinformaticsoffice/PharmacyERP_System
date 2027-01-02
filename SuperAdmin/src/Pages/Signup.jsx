@@ -10,7 +10,7 @@ export default function Signup({ onLogin }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -38,13 +38,17 @@ export default function Signup({ onLogin }) {
       return;
     }
 
-    // Frontend demo signup (replace with backend API call later)
-    onLogin({
-      name: trimmedName,
-      email: trimmedEmail,
-      role: 'Super Admin',
-    });
-    navigate('/dashboard', { replace: true });
+    try {
+      await onLogin({
+        mode: 'signup',
+        name: trimmedName,
+        email: trimmedEmail,
+        password,
+      });
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err.message || 'Signup failed. Please try again.');
+    }
   };
 
   return (

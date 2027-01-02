@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Layout from '../Pages/Layout';
 import Login from '../Pages/Login';
@@ -25,8 +25,13 @@ export default function AppRoutes({
   setUsers,
   payments,
   setPayments,
+  overview,
+  reports,
+  auditLogs,
+  platformSettings,
   globalSearch,
   setGlobalSearch,
+  loading,
   onToast,
 }) {
   const isAuthenticated = Boolean(authUser);
@@ -81,6 +86,8 @@ export default function AppRoutes({
               tenants={tenants}
               users={users}
               payments={payments}
+              overview={overview}
+              loading={loading}
               onToast={onToast}
             />
           }
@@ -129,8 +136,8 @@ export default function AppRoutes({
             />
           }
         />
-        <Route path="reports" element={<Reports onToast={onToast} />} />
-        <Route path="settings" element={<Settings onToast={onToast} />} />
+        <Route path="reports" element={<Reports reports={reports} auditLogs={auditLogs} onToast={onToast} />} />
+        <Route path="settings" element={<Settings key={platformSettings ? 'loaded' : 'init'} platformSettings={platformSettings} onToast={onToast} />} />
         <Route
           path="profile"
           element={<Profile authUser={authUser} onToast={onToast} />}

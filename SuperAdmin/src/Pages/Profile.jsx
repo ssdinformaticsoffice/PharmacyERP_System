@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { StatusBadge } from './SharedUI';
 import { EditIcon, ShieldIcon, KeyIcon } from './Icons';
 import { getInitials } from './mockData';
+import { superAdminApi, normalizeProfile } from '../services/api';
 
 export default function Profile({ authUser, onToast }) {
   const fileInputRef = useRef(null);
@@ -74,7 +75,7 @@ export default function Profile({ authUser, onToast }) {
     reader.readAsDataURL(file);
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     setProfileError('');
 
@@ -89,19 +90,23 @@ export default function Profile({ authUser, onToast }) {
       return;
     }
 
-    setProfile((prev) => ({
-      ...prev,
-      fullName: form.fullName.trim(),
-      email: form.email.trim(),
-      mobile: form.mobile.trim(),
-      gender: form.gender,
-      avatar: form.avatar,
-    }));
-    setIsEditing(false);
-    onToast('Profile updated successfully');
+    try {
+      const data = await superAdminApi.updateProfile({
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        mobile: form.mobile.trim(),
+        gender: form.gender,
+        avatar: form.avatar,
+      });
+      setProfile((prev) => ({ ...prev, ...normalizeProfile(data.profile || data.superAdmin) }));
+      setIsEditing(false);
+      onToast('Profile updated successfully');
+    } catch (err) {
+      setProfileError(err.message || 'Could not update profile.');
+    }
   };
 
-  const handleChangePassword = (e) => {
+  const handleChangePassword = async (e) => {
     e.preventDefault();
     setPasswordError('');
 
@@ -124,12 +129,21 @@ export default function Profile({ authUser, onToast }) {
       return;
     }
 
-    setPasswords({
-      currentPassword: '',
-      newPassword: '',
-      confirmPassword: '',
-    });
-    onToast('Password changed successfully (demo mode)');
+    try {
+      await superAdminApi.changePassword({
+        currentPassword: passwords.currentPassword,
+        newPassword: passwords.newPassword,
+        confirmPassword: passwords.confirmPassword,
+      });
+      setPasswords({
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      });
+      onToast('Password changed successfully');
+    } catch (err) {
+      setPasswordError(err.message || 'Could not change password.');
+    }
   };
 
   const handleCancelPassword = () => {

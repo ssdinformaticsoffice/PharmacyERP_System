@@ -1,39 +1,51 @@
-import React from 'react'
+﻿import React, { useEffect, useState } from 'react'
 import { ArrowRight, Check } from 'lucide-react'
 import { motion } from 'motion/react'
+import { apiRequest } from '../StoreAdmin/services/api'
 
-const PLANS = [
-  {
-    name: 'Free Trial',
-    subtitle: 'Try Pharmora risk-free',
-    price: 'Free',
-    period: '/14 days',
-    cta: 'Start Free Trial',
-    popular: false,
-    features: ['Billing & Inventory', 'Basic Reports', 'Public Website Preview'],
-  },
-  {
-    name: 'Monthly Plan',
-    subtitle: 'Flexible month-to-month access',
-    price: '₹999',
-    period: '/month',
-    cta: 'Choose Plan',
-    popular: true,
-    features: ['Full ERP & Smart POS', 'GST & Advanced Reports', 'Own Website & Priority Support'],
-  },
-  {
-    name: 'Yearly Plan',
-    subtitle: 'Best value — save ₹6,989/year',
-    price: '₹4,999',
-    period: '/year',
-    cta: 'Choose Plan',
-    badge: 'Save 58%',
-    popular: false,
-    features: ['All Monthly Features', 'Multi-User Access', 'Dedicated Support'],
-  },
+const FALLBACK_PLANS = [
+  { key: 'free_trial', name: 'Free Trial', subtitle: 'Try Pharmora risk-free', priceLabel: 'Free', period: '/14 days', cta: 'Start Free Trial', popular: false, features: ['Billing & Inventory', 'Basic Reports', 'Public Website Preview'] },
+  { key: 'monthly', name: 'Monthly Plan', subtitle: 'Flexible month-to-month access', priceLabel: '₹1,999', period: '/month', cta: 'Choose Plan', popular: true, features: ['Full ERP & Smart POS', 'GST & Advanced Reports', 'Own Website & Priority Support'] },
+  { key: 'yearly', name: 'Yearly Plan', subtitle: 'Best value yearly access', priceLabel: '₹14,999', period: '/year', cta: 'Choose Plan', badge: 'Best Value', popular: false, features: ['All Monthly Features', 'Multi-User Access', 'Dedicated Support'] },
 ]
 
+const formatPlan = (p) => {
+  const amount = Number(p.monthlyPrice ?? p.amount ?? 0)
+  const days = Number(p.durationDays || 0)
+  const isFree = amount === 0 || p.key === 'free_trial'
+  const period = isFree ? (days ? `/${days} days` : '/trial') : (days >= 365 ? '/year' : '/month')
+  return {
+    key: p.key,
+    sortOrder: Number(p.sortOrder ?? 0),
+    name: p.name || 'Plan',
+    subtitle: p.tagline || 'Subscription plan',
+    priceLabel: isFree ? 'Free' : `₹${amount.toLocaleString('en-IN')}`,
+    period,
+    cta: isFree ? 'Start Free Trial' : 'Choose Plan',
+    popular: Boolean(p.popular),
+    badge: p.badge || (!isFree && days >= 365 ? 'Best Value' : ''),
+    features: Array.isArray(p.features) && p.features.length ? p.features : ['POS & Billing', 'Inventory', 'Reports'],
+  }
+}
+
 const SubscriptionPlan = ({ onSelectPlan }) => {
+  const [plans, setPlans] = useState(FALLBACK_PLANS)
+
+  useEffect(() => {
+    let active = true
+    apiRequest('/api/pharmacy/public-plans', { auth: false })
+      .then((res) => {
+        if (!active) return
+        const list = (res?.data || [])
+          .filter((p) => p?.isActive !== false)
+          .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+          .slice(0, 3)
+        if (list.length) setPlans(list.map(formatPlan))
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
   return (
     <section id="pricing" className="scroll-mt-20 py-14 sm:py-16">
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
@@ -45,18 +57,20 @@ const SubscriptionPlan = ({ onSelectPlan }) => {
         </div>
 
         <div className="mt-10 grid grid-cols-1 items-stretch gap-6 md:grid-cols-3 md:gap-7">
-          {PLANS.map((plan, index) => (
+          {plans.map((plan, index) => (
             <motion.div
-              key={plan.name}
+              key={plan.key || plan.name}
               initial={{ opacity: 0, y: 18 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.25 }}
               transition={{ duration: 0.45, delay: index * 0.08 }}
-              className={`relative flex flex-col rounded-2xl bg-white p-7 transition-all duration-300 ${plan.popular
+              className={`relative flex flex-col rounded-2xl bg-white p-7 pt-9 transition-all duration-300 ${plan.popular
                 ? 'popular-card-shadow border-2 border-[#0e8a52] md:-my-2 md:py-8'
                 : 'soft-card-shadow border border-slate-200/80 hover:-translate-y-1 hover:border-[#9ed6bc]'
                 }`}
             >
+              <span className="absolute left-5 top-3.5 text-[11px] font-extrabold tracking-widest text-[#0c854e]">0{index + 1}</span>
+
               {plan.popular && (
                 <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#0e8e55] to-[#096d40] px-5 py-1 text-xs font-bold tracking-wide text-white shadow-md">
                   Most Popular
@@ -76,7 +90,7 @@ const SubscriptionPlan = ({ onSelectPlan }) => {
 
               <div className="my-5 flex items-baseline justify-center gap-1.5 border-b border-slate-100 pb-5">
                 <span className="text-[2.65rem] font-extrabold leading-none tracking-tight text-[#075e38]">
-                  {plan.price}
+                  {plan.priceLabel}
                 </span>
                 <span className="text-base font-medium text-[#526575]">{plan.period}</span>
               </div>
@@ -110,3 +124,4 @@ const SubscriptionPlan = ({ onSelectPlan }) => {
 }
 
 export default SubscriptionPlan
+

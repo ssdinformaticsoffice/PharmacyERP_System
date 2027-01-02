@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+﻿import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { adminApi, setAuthSession } from '../StoreAdmin/services/api'
 import {
@@ -177,7 +177,7 @@ const Home = () => {
       setAuthSession(data.token, data.admin, data.pharmacy)
       setAuthModal(null)
       setLoginPassword('')
-      navigate('/admin')
+      navigate(data?.requiresPlanSelection ? '/admin?renew=1' : '/admin')
     } catch (err) {
       setLoginError(err?.message || 'Login failed')
     } finally {
@@ -230,7 +230,7 @@ const Home = () => {
 
               <p className="mt-4 max-w-[515px] text-[16px] leading-relaxed text-[#3f5261] sm:text-[17px]">
                 Manage your pharmacy business efficiently with billing, inventory, GST reports and a
-                professional online presence — all in one powerful platform.
+                professional online presence â€” all in one powerful platform.
               </p>
 
               {/* 2x3 Checklist */}
@@ -326,7 +326,7 @@ const Home = () => {
                   </div>
                   <div className="text-right">
                     <div className="text-[1.12rem] font-extrabold leading-none tracking-tight text-[#0f1f2e]">
-                      ₹48,250
+                      â‚¹48,250
                     </div>
                     <div className="mt-1 inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#0e9458]">
                       <TrendingUp className="h-3 w-3" />
@@ -788,3 +788,5 @@ const Home = () => {
 }
 
 export default Home
+
+

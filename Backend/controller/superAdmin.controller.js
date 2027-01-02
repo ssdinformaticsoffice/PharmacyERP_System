@@ -227,7 +227,7 @@ export const updatePharmacyStatus = async (req, res) => {
   const pharmacy = await Pharmacy.findByIdAndUpdate(
     req.params.id,
     { status },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   if (!pharmacy) {

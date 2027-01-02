@@ -1,4 +1,4 @@
-const TOKEN_KEY = 'pharmora_admin_token'
+﻿const TOKEN_KEY = 'pharmora_admin_token'
 const ADMIN_KEY = 'pharmora_admin_user'
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
@@ -66,4 +66,8 @@ export const adminApi = {
   adjustStock: (id, quantity) => apiRequest(`/api/medicines/${id}/adjust-stock`, { method: 'PATCH', body: { quantity } }),
   createCustomer: (payload) => apiRequest('/api/customers', { method: 'POST', body: payload }),
   createSale: (payload) => apiRequest('/api/sales', { method: 'POST', body: payload }),
+  publicPlans: () => apiRequest('/api/pharmacy/public-plans', { auth: false }),
+  mySubscription: () => apiRequest('/api/pharmacy/subscription'),
+  renewSubscription: (plan) => apiRequest('/api/pharmacy/subscription/renew', { method: 'POST', body: { plan } }),
 }
+

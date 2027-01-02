@@ -6,8 +6,9 @@ Auth: `Authorization: Bearer <jwt>` (superadmin role)
 ## Auth
 - POST `/auth/create` (one-time) `{ name, email, phone, password }`
 - POST `/auth/login` `{ email, password }` -> `{ token, superAdmin }`
-- GET `/auth/profile`
-- PATCH `/auth/profile` `{ name?, phone? }`
+- GET `/auth/profile` -> `{ superAdmin, profile }`
+- PATCH `/auth/profile` `{ fullName?, name?, email?, mobile?, phone?, gender?, avatar? }`
+- POST/PATCH `/auth/change-password` `{ currentPassword, newPassword, confirmPassword }`
 
 Legacy aliases kept: `/create`, `/login`, `/profile`
 
@@ -19,6 +20,7 @@ Legacy aliases kept: `/create`, `/login`, `/profile`
 
 ## Tenants (Pharmacies)
 - GET `/pharmacies?status=&search=&plan=`
+- POST `/pharmacies` `{ name, owner, email, phone?, city?, plan?, branches?, status? }`
 - GET `/pharmacies/:id`
 - PATCH `/pharmacies/:id/status` `{ status: active|suspended|expired|pending_payment|draft }`
 
@@ -28,6 +30,7 @@ Legacy aliases kept: `/create`, `/login`, `/profile`
 - POST `/subscriptions/:pharmacyId/extend` `{ days, plan? }`
 - POST `/pharmacies/:id/extend-subscription` (legacy) `{ days, plan? }`
 - GET `/payments?paymentStatus=&plan=&search=`
+- PATCH `/payments/:id/status` `{ status: Paid|Pending|Failed }`
 
 ## Plans
 - GET `/plans?active=true`
@@ -38,6 +41,7 @@ Legacy aliases kept: `/create`, `/login`, `/profile`
 ## Platform Users (Pharmacy Admins)
 - GET `/users/summary`
 - GET `/users?search=&isActive=`
+- POST `/users` `{ name, email, role?, tenant? }`
 - GET `/users/:id`
 - PATCH `/users/:id/status` `{ isActive: boolean }`
 
@@ -49,4 +53,4 @@ Legacy aliases kept: `/create`, `/login`, `/profile`
 ## Notes
 - Super admin module is isolated in `Backend/superadmin/` (routes/controllers/models/utils).
 - Existing auth middleware reused: `Backend/middlewares/superAdminAuth.middleware.js`.
-- No SuperAdmin frontend connection changes made.
+- Dev bootstrap: when DB has no Super Admin, `POST /auth/login` with `DEV_SUPER_ADMIN_EMAIL` / `DEV_SUPER_ADMIN_PASSWORD` (default `admin@pharmasmart.io` / `admin123`) creates the singleton automatically unless `NODE_ENV=production` or `ALLOW_DEV_SUPER_ADMIN_BOOTSTRAP=false`.
