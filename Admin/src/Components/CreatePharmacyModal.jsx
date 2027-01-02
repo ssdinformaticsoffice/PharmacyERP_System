@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+﻿import React, { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,28 +19,28 @@ import {
   X,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
+import { apiRequest, setAuthSession } from '../StoreAdmin/services/api'
 
-const PLANS = [
-  {
-    name: 'Free Trial',
-    price: 'Free',
-    period: '/14 days',
-    tagline: 'Try billing, inventory & website',
-  },
-  {
-    name: 'Monthly Plan',
-    price: '₹999',
-    period: '/month',
-    tagline: 'Full ERP, GST reports & priority support',
-    popular: true,
-  },
-  {
-    name: 'Yearly Plan',
-    price: '₹4,999',
-    period: '/year',
-    tagline: 'All monthly features • Save 58%',
-  },
+const FALLBACK_PLANS = [
+  { key: 'free_trial', name: 'Free Trial', priceLabel: 'Free', period: '/14 days', tagline: 'Try billing, inventory & website' },
+  { key: 'monthly', name: 'Monthly Plan', priceLabel: '₹1,999', period: '/month', tagline: 'Full ERP, GST reports & priority support', popular: true },
+  { key: 'yearly', name: 'Yearly Plan', priceLabel: '₹14,999', period: '/year', tagline: 'All monthly features & yearly savings' },
 ]
+
+const formatPlan = (p) => {
+  const amount = Number(p.monthlyPrice ?? p.amount ?? 0)
+  const days = Number(p.durationDays || 0)
+  const isFree = amount === 0 || p.key === 'free_trial'
+  const period = isFree ? (days ? `/${days} days` : '/trial') : (days >= 365 ? '/year' : '/month')
+  return {
+    key: p.key,
+    name: p.name || 'Plan',
+    priceLabel: isFree ? 'Free' : `₹${amount.toLocaleString('en-IN')}`,
+    period,
+    tagline: p.tagline || 'Subscription plan',
+    popular: Boolean(p.popular),
+  }
+}
 
 const STEP_META = [
   {
@@ -82,9 +82,10 @@ const INITIAL_FORM = {
   address: '',
   password: '',
   confirmPassword: '',
-  planName: 'Monthly Plan',
+  planKey: 'monthly',
   agreeTerms: true,
 }
+
 
 const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogin }) => {
   const [step, setStep] = useState(1)
@@ -97,6 +98,27 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const [registrationToken, setRegistrationToken] = useState('')
+  const [created, setCreated] = useState(null)
+  const [plans, setPlans] = useState(FALLBACK_PLANS)
+
+  useEffect(() => {
+    let active = true
+    apiRequest('/api/pharmacy/public-plans', { auth: false })
+      .then((res) => {
+        if (!active) return
+        const list = (res?.data || [])
+          .filter((p) => p?.isActive !== false)
+          .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+          .slice(0, 3)
+        if (list.length) setPlans(list.map(formatPlan))
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
 
   const subdomainStatus = useMemo(() => {
     const clean = form.subdomain.trim()
@@ -188,29 +210,114 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
     return Object.keys(nextErrors).length === 0
   }
 
-  const handleNext = () => {
-    if (validateStep(step)) {
-      setStep((prev) => Math.min(3, prev + 1))
-    }
-  }
-
   const handleBack = () => {
     setErrors({})
+    setSubmitError('')
     setStep((prev) => Math.max(1, prev - 1))
   }
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    if (step < 3) {
-      handleNext()
-      return
-    }
-    if (validateStep(3)) {
-      setSubmitted(true)
+  const handleNext = async () => {
+    if (!validateStep(step) || submitting) return
+    setSubmitError('')
+    setSubmitting(true)
+    try {
+      if (step === 1) {
+        const sub = await apiRequest(`/api/pharmacy/check-subdomain/${encodeURIComponent(form.subdomain.trim())}`, { auth: false })
+        if (!sub?.available) {
+          setErrors((prev) => ({ ...prev, subdomain: 'This subdomain is not available. Please choose another.' }))
+          return
+        }
+        const data = await apiRequest('/api/pharmacy/register/step1', {
+          method: 'POST',
+          auth: false,
+          body: {
+            name: form.pharmacyName.trim(),
+            ownerName: form.ownerName.trim(),
+            email: form.email.trim(),
+            phone: form.mobile.trim(),
+            subdomain: form.subdomain.trim(),
+          },
+        })
+        setRegistrationToken(data.registrationToken || '')
+        setStep(2)
+        return
+      }
+
+      if (step === 2) {
+        const data = await apiRequest('/api/pharmacy/register/step2', {
+          method: 'POST',
+          auth: false,
+          body: {
+            registrationToken,
+            drugLicense: form.drugLicense.trim(),
+            gstNumber: form.gstNumber.trim(),
+            city: form.city.trim(),
+            state: form.state.trim(),
+            address: form.address.trim(),
+            password: form.password,
+            confirmPassword: form.confirmPassword,
+          },
+        })
+        setRegistrationToken(data.registrationToken || registrationToken)
+        setStep(3)
+        return
+      }
+    } catch (err) {
+      const msg = err?.message || 'Something went wrong. Please try again.'
+      if (step === 1 && /subdomain|email|mobile/i.test(msg)) {
+        const field = /email/i.test(msg) ? 'email' : /mobile|phone/i.test(msg) ? 'mobile' : 'subdomain'
+        setErrors((prev) => ({ ...prev, [field]: msg }))
+      } else {
+        setSubmitError(msg)
+      }
+    } finally {
+      setSubmitting(false)
     }
   }
 
-  const selectedPlan = PLANS.find((p) => p.name === form.planName) || PLANS[1]
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (step < 3) {
+      await handleNext()
+      return
+    }
+    if (!validateStep(3) || submitting) return
+    setSubmitError('')
+    setSubmitting(true)
+    try {
+      const data = await apiRequest('/api/pharmacy/register/step3', {
+        method: 'POST',
+        auth: false,
+        body: { registrationToken, plan: form.planKey },
+      })
+
+      let finalData = data
+      if (data?.requiresPayment) {
+        // Dev/local auto-verify using server-provided signature (no real gateway integrated).
+        finalData = await apiRequest('/api/pharmacy/payment/verify', {
+          method: 'POST',
+          auth: false,
+          body: {
+            registrationToken: data.registrationToken || registrationToken,
+            paymentId: data.payment?.paymentId,
+            signature: data.payment?.signature,
+          },
+        })
+      }
+
+      if (finalData?.token) {
+        setAuthSession(finalData.token, finalData.admin, finalData.pharmacy)
+      }
+      setCreated(finalData)
+      setSubmitted(true)
+    } catch (err) {
+      setSubmitError(err?.message || 'Registration failed. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const selectedPlan = plans.find((p) => p.key === form.planKey) || plans.find((p) => p.name === form.planName) || plans[0]
   const currentMeta = STEP_META[step - 1]
   const progressPercent = (step / 3) * 100
 
@@ -291,12 +398,12 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                       <span className="font-medium text-[#4b5d6b]">Website URL</span>
                       <span className="inline-flex items-center gap-1.5 font-bold text-[#0b7a48]">
                         <Globe className="h-4 w-4" />
-                        {form.subdomain}.pharmacy.com
+                        {(created?.pharmacy?.subdomain || form.subdomain)}.pharmacy.com
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium text-[#4b5d6b]">Owner</span>
-                      <span className="font-semibold text-[#0f1f2e]">{form.ownerName}</span>
+                      <span className="font-semibold text-[#0f1f2e]">{created?.admin?.name || form.ownerName}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium text-[#4b5d6b]">Selected Plan</span>
@@ -495,7 +602,7 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                             </p>
                           ) : subdomainStatus === 'available' ? (
                             <p className="mt-1.5 pl-3 text-xs font-semibold text-[#0b7a48]">
-                              ✓ https://{form.subdomain}.pharmacy.com is available
+                              âœ“ https://{form.subdomain}.pharmacy.com is available
                             </p>
                           ) : subdomainStatus === 'taken' ? (
                             <p className="mt-1.5 pl-3 text-xs font-medium text-red-600">
@@ -742,13 +849,13 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                         className="space-y-4"
                       >
                         <div className="space-y-2.5">
-                          {PLANS.map((plan) => {
+                          {plans.map((plan) => {
                             const active = form.planName === plan.name
                             return (
                               <button
                                 key={plan.name}
                                 type="button"
-                                onClick={() => updateField('planName', plan.name)}
+                                onClick={() => setForm((prev) => ({ ...prev, planName: plan.name, planKey: plan.key }))}
                                 className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border px-4 py-3.5 text-left transition ${
                                   active
                                     ? 'border-[#0c854e] bg-[#effaf4] ring-2 ring-[#0c854e]/15'
@@ -782,7 +889,7 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                                 </div>
                                 <div className="text-right">
                                   <span className="text-base font-extrabold text-[#075e38]">
-                                    {plan.price}
+                                    {plan.priceLabel}
                                   </span>
                                   <span className="block text-[11px] font-medium text-[#64748b]">
                                     {plan.period}
@@ -843,13 +950,20 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
                     )}
                   </AnimatePresence>
 
+                  {submitError && (
+                    <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                      {submitError}
+                    </p>
+                  )}
+
                   {/* Footer Actions */}
                   <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
                     {step > 1 ? (
                       <button
                         type="button"
                         onClick={handleBack}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-[#1e3141] transition hover:bg-slate-50"
+                        disabled={submitting}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-[#1e3141] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <ArrowLeft className="h-4 w-4" />
                         <span>Back</span>
@@ -869,10 +983,11 @@ const CreatePharmacyWizard = ({ initialPlan, onClose, onComplete, onSwitchToLogi
 
                     <button
                       type="submit"
-                      className="group inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#0d8c53] to-[#07663c] px-6 py-2.5 text-sm font-bold text-white shadow-[0_10px_20px_-8px_rgba(7,102,60,0.65)] transition hover:from-[#109a5c] hover:to-[#087344]"
+                      disabled={submitting}
+                      className="group inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#0d8c53] to-[#07663c] px-6 py-2.5 text-sm font-bold text-white shadow-[0_10px_20px_-8px_rgba(7,102,60,0.65)] transition hover:from-[#109a5c] hover:to-[#087344] disabled:cursor-not-allowed disabled:opacity-70"
                     >
-                      <span>{step < 3 ? 'Continue' : 'Create Account'}</span>
-                      <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                      <span>{submitting ? 'Please wait...' : step < 3 ? 'Continue' : 'Create Account'}</span>
+                      {!submitting && <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />}
                     </button>
                   </div>
                 </form>
@@ -900,3 +1015,8 @@ const CreatePharmacyModal = ({ isOpen, initialPlan, onClose, onComplete, onSwitc
 }
 
 export default CreatePharmacyModal
+
+
+
+
+

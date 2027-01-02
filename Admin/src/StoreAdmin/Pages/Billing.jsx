@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   CheckCircle2,
   Minus,
@@ -23,6 +23,11 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
   const [includeGst, setIncludeGst] = useState(true)
   const [paymentMode, setPaymentMode] = useState('UPI')
   const [receipt, setReceipt] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (!selectedCustomerId && customers[0]?.id) setSelectedCustomerId(customers[0].id)
+  }, [customers, selectedCustomerId])
 
   const filteredMedicines = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -72,14 +77,14 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
     : 0
   const grandTotal = taxable + gstAmount
 
-  const handleGenerateBill = () => {
-    if (cart.length === 0) return
+  const handleGenerateBill = async () => {
+    if (cart.length === 0 || saving) return
     const customer = customers.find((c) => c.id === selectedCustomerId)
     const customerName = selectedCustomerId === 'walkin' ? walkInName.trim() || 'Walk-in Customer' : customer?.name || 'Walk-in Customer'
 
     const now = new Date()
     const newInvoice = {
-      id: `${store.invoicePrefix}${Math.floor(1043 + Math.random() * 900)}`,
+      id: `${store.invoicePrefix || 'INV-'}${Math.floor(1043 + Math.random() * 900)}`,
       date: now.toISOString().slice(0, 10),
       time: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
       customerId: selectedCustomerId === 'walkin' ? null : selectedCustomerId,
@@ -93,10 +98,17 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
       total: grandTotal,
     }
 
-    onCreateInvoice?.(newInvoice)
-    setReceipt(newInvoice)
-    setCart([])
-    setDiscountPercent(0)
+    setSaving(true)
+    try {
+      const saved = await onCreateInvoice?.(newInvoice)
+      if (saved) {
+        setReceipt(saved)
+        setCart([])
+        setDiscountPercent(0)
+      }
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -324,12 +336,12 @@ const Billing = ({ medicines, customers, store, onCreateInvoice }) => {
 
           <button
             type="button"
-            disabled={cart.length === 0}
+            disabled={cart.length === 0 || saving}
             onClick={handleGenerateBill}
             className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0d8c53] to-[#07663c] py-3 text-sm font-bold text-white shadow-md transition hover:from-[#109a5c] hover:to-[#087344] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ReceiptText className="h-4 w-4" />
-            <span>Generate GST Bill</span>
+            <span>{saving ? 'Saving Bill...' : 'Generate GST Bill'}</span>
           </button>
         </div>
       </div>
